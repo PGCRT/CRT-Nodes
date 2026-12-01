@@ -35,6 +35,8 @@ SAGE_ATTENTION_MODES = [
 _ATTENTION_METHODS = ["disabled", "pytorch attention"] + SAGE_ATTENTION_MODES
 if COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE:
     _ATTENTION_METHODS.insert(0, "comfy kitchen attention")
+else:
+    _ATTENTION_METHODS.append("comfy kitchen attention")
 ATTENTION_METHODS = _ATTENTION_METHODS
 
 
@@ -309,11 +311,11 @@ MODELS = {
         "filename": "trellis_2_texture_vae_bf16.safetensors",
         "url": "https://huggingface.co/Comfy-Org/Pixal3D/resolve/main/vae/trellis_2_texture_vae_bf16.safetensors",
     },
-    # MoGe-2 (depth/FOV for Pixal3D and SAM3DBody pipelines)
+    # MoGe-3 (depth/FOV for Pixal3D and SAM3DBody pipelines)
     "moge_model": {
         "folder": "geometry_estimation",
-        "filename": "moge_2_vitl_normal_fp16.safetensors",
-        "url": "https://huggingface.co/Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_2_vitl_normal_fp16.safetensors",
+        "filename": "moge_3_vitl_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_3_vitl_fp16.safetensors",
     },
     # Background removal (Pixal3D input prep)
     "birefnet_model": {
@@ -1109,8 +1111,8 @@ class LTX25DurationHead(_FixedModelPatchLoader):
 class Pixal3DModelSelector(_FixedDiffusionSelector):
     CATEGORY = "CRT/AutoDL/Pixal3D"
     OPTIONS = {
-        "BF16": "pixal3d_model_bf16",
         "INT8 ConvRot": "pixal3d_model_int8",
+        "BF16": "pixal3d_model_bf16",
     }
 
 
@@ -1368,12 +1370,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CRTAutoDLPixal3DCLIPVision": "Pixal3D CLIP Vision DINOv3 (CRT AutoDL)",
     "CRTAutoDLPixal3DShapeVAE": "Pixal3D Shape VAE (CRT AutoDL)",
     "CRTAutoDLPixal3DTextureVAE": "Pixal3D Texture VAE (CRT AutoDL)",
-    "CRTAutoDLPixal3DMoGeModel": "MoGe-2 Model (CRT AutoDL)",
+    "CRTAutoDLPixal3DMoGeModel": "MoGe-3 Model (CRT AutoDL)",
     "CRTAutoDLPixal3DBiRefNet": "BiRefNet Background Removal (CRT AutoDL)",
     "CRTAutoDLSAM3BodyModel": "SAM 3D Body Model (CRT AutoDL)",
     "CRTAutoDLSAM3BodyCheckpoint": "SAM 3.1 Checkpoint (CRT AutoDL)",
     "CRTAutoDLSAM3BodyRTDETRDetector": "SAM3DBody RT-DETR Detector (CRT AutoDL)",
-    "CRTAutoDLSAM3BodyMoGeModel": "MoGe-2 Model (CRT AutoDL)",
+    "CRTAutoDLSAM3BodyMoGeModel": "MoGe-3 Model (CRT AutoDL)",
     "CRTAutoDLQwen21Model": "Qwen-Image 2.1 Model (CRT AutoDL)",
     "CRTAutoDLQwen21VAE": "Qwen-Image 2.1 VAE (CRT AutoDL)",
     "CRTAutoDLQwen21CLIP": "Qwen-Image 2.1 CLIP Qwen3VL-8B (CRT AutoDL)",

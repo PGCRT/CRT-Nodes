@@ -98,7 +98,7 @@ Restart ComfyUI after installation or an update.
 ### CRT/AutoDL/Pixal3D (6)
 
 - `BiRefNet Background Removal (CRT AutoDL)`
-- `MoGe-2 Model (CRT AutoDL)`
+- `MoGe-3 Model (CRT AutoDL)`
 - `Pixal3D CLIP Vision DINOv3 (CRT AutoDL)`
 - `Pixal3D Model (CRT AutoDL)`
 - `Pixal3D Shape VAE (CRT AutoDL)`
@@ -113,7 +113,7 @@ Restart ComfyUI after installation or an update.
 
 ### CRT/AutoDL/SAM3Body (4)
 
-- `MoGe-2 Model (CRT AutoDL)`
+- `MoGe-3 Model (CRT AutoDL)`
 - `SAM 3.1 Checkpoint (CRT AutoDL)`
 - `SAM 3D Body Model (CRT AutoDL)`
 - `SAM3DBody RT-DETR Detector (CRT AutoDL)`
