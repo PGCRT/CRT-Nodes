@@ -147,6 +147,23 @@ def _make_sol_attention_forward(attn, fallback_forward, tau, min_tokens, strict,
             if dense_percent > 0.0 and progress_fn is not None and progress_fn(sigma) < dense_percent:
                 raise _Unsupported(f"dense first {dense_percent:.0%} of sampling")
 
+            # Respect active NegPiP state: Sol bypasses optimized_attention, so
+            # time-ranged NegPiP chunks must fall back to dense attention and
+            # global value multipliers must be applied to V before sol_attn.
+            negpip_mod = None
+            negpip_state = None
+            try:
+                from . import _minimaxh3_negpip as _negpip_mod
+                negpip_state = getattr(_negpip_mod._ACTIVE, "state", None)
+                if negpip_state is not None:
+                    negpip_mod = _negpip_mod
+                    if negpip_state.get("chunks"):
+                        raise _Unsupported("NegPiP time-ranged attention requires dense fallback")
+            except _Unsupported:
+                raise
+            except Exception:
+                negpip_state = None
+
             sink_blocks = (0, 0)
             sink_q = (0, 0)
             if sink_conditioning != "off":
@@ -168,6 +185,12 @@ def _make_sol_attention_forward(attn, fallback_forward, tau, min_tokens, strict,
             q = q.view(1, s, heads, head_dim)
             k = k.view(1, s, heads, head_dim)
             v = v.view(1, s, heads, head_dim)
+            if negpip_state is not None and negpip_mod is not None:
+                neg_idx = negpip_mod._index_tensors(negpip_state, v.device, v.dtype)
+                if neg_idx["global"] is not None:
+                    positions, mults = neg_idx["global"]
+                    v = v.clone()
+                    v[:, positions, :, :] *= mults.transpose(1, 2)
             if rope_freqs is not None:
                 import comfy.model_management
                 import comfy.quant_ops
@@ -265,7 +288,6 @@ def _make_span_injector(original_forward):
                         *signature,
                         keyframes=payload.get("keyframes"),
                         refs=payload.get("refs"),
-                        frame_count=payload.get("frame_count"),
                     )
                 span = next(((a, b) for a, b, kind in layout.segments if kind == "video"), None)
             except Exception:

@@ -161,6 +161,12 @@ def _guard_control_latent(patch):
     patch.prepare_control_latent = prepare_control_latent
 
 
+def _clone_fun_control_callback(source_model, cloned_model):
+    patches = getattr(source_model, "_crt_h3_fun_control_patches", None)
+    if patches:
+        cloned_model._crt_h3_fun_control_patches = list(patches)
+
+
 def apply_fun_control(model, control_net, vae, control_video, strength,
                       start_percent, end_percent, mask=None, source_video=None,
                       log_fn=None):
@@ -184,7 +190,7 @@ def apply_fun_control(model, control_net, vae, control_video, strength,
 
     # Carry already-applied Fun ControlNet patches across the clone (clone()
     # does not copy custom attributes) so the de-rope second pass can re-time
-    # every chained tower.
+    # every chained tower, even when wired upstream of the Models Pipe.
     registered = list(getattr(model, "_crt_h3_fun_control_patches", None) or ())
     patched = model.clone()
     model_sampling = model.get_model_object("model_sampling")
@@ -201,9 +207,17 @@ def apply_fun_control(model, control_net, vae, control_video, strength,
     _guard_control_latent(patch)
     patch.register(patched)
     # Expose the patch so the Unified Sampler can re-time its inputs for the
-    # de-rope second pass (see _derope_smear_control).
+    # de-rope second pass (see _derope_smear_control), and preserve the list
+    # across any subsequent model.clone() (sigma shift, Sol, Spectrum, NegPiP).
     registered.append(patch)
     patched._crt_h3_fun_control_patches = registered
+    try:
+        import comfy.patcher_extension
+        cb_type = comfy.patcher_extension.CallbacksMP.ON_CLONE
+        if not patched.get_callbacks(cb_type, "crt_h3_fun_control"):
+            patched.add_callback_with_key(cb_type, "crt_h3_fun_control", _clone_fun_control_callback)
+    except Exception:
+        pass
     if log_fn is not None:
         mode = "inpaint" if mask is not None else "control"
         log_fn(f"H3 Fun ControlNet ({mode}) applied "

@@ -134,7 +134,6 @@ def _resolve_layout(inner: Any, context: torch.Tensor, video_x: torch.Tensor, au
             signature[4],
             keyframes=payload.get("keyframes"),
             refs=payload.get("refs"),
-            frame_count=payload.get("frame_count"),
         )
     return layout
 
@@ -380,8 +379,16 @@ def _execute_actual(
         # packed tail. Keep a view here; materializing torch.cat would create a
         # second full target tensor on the GPU before the required CPU archive.
         target = hidden[aa:vb].unsqueeze(0)
-        actual_target = target
-        runtime.observe_actual(run_id, step_id, call_id, target)
+        if residual_probe is not None:
+            actual_target = target
+        try:
+            import comfy.model_prefetch
+            pause_ctx = comfy.model_prefetch.pause_malloc_graph()
+        except Exception:
+            import contextlib
+            pause_ctx = contextlib.nullcontext()
+        with pause_ctx:
+            runtime.observe_actual(run_id, step_id, call_id, target)
         observed = True
         return output
 
@@ -451,6 +458,15 @@ def _execute_forecast(
         raise RuntimeError("forecasted MiniMax H3 target feature has an invalid compact shape")
     audio_segment = (0, audio_rows, state.audio_timestep_row)
     video_segment = (audio_rows, audio_rows + video_rows, state.video_timestep_row)
+    pdd_grid = getattr(module, "pdd_grid", None)
+    if callable(pdd_grid) and hasattr(inner.final_layer, "pdd_steps"):
+        pdd_steps = inner.final_layer.pdd_steps
+        final_grids = (
+            pdd_grid(pdd_steps, state.shift_v),
+            pdd_grid(pdd_steps, state.shift_a),
+        )
+    else:
+        final_grids = (state.shift_v, state.shift_a)
     video_projected, audio_projected = inner.final_layer(
         compact,
         state.t_emb,
@@ -458,7 +474,7 @@ def _execute_forecast(
         audio_segment,
         state.sigma_v,
         state.sample_sigmas,
-        (state.shift_v, state.shift_a),
+        final_grids,
     )
     latent_t, latent_h, latent_w = state.padded_video_shape
     video_out = module.unpatchify_video(

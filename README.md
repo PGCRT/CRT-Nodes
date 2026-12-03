@@ -58,6 +58,14 @@ Restart ComfyUI after installation or an update.
 - `Flux2Klein Model (CRT AutoDL)`
 - `Flux2Klein VAE (CRT AutoDL)`
 
+### CRT/AutoDL/IDOL (5)
+
+- `Idol BiRefNet Background Removal (CRT AutoDL)`
+- `Idol CLIP Vision DINOv3 (CRT AutoDL)`
+- `Idol Decoder VAE (CRT AutoDL)`
+- `Idol Flux2 VAE (CRT AutoDL)`
+- `Idol Model (CRT AutoDL)`
+
 ### CRT/AutoDL/KREA2 (4)
 
 - `Krea 2 CLIP (CRT AutoDL)`
@@ -79,12 +87,13 @@ Restart ComfyUI after installation or an update.
 - `LTX2.5 Temporal Upscaler (CRT AutoDL)`
 - `LTX2.5 VIDEO VAE (CRT AutoDL)`
 
-### CRT/AutoDL/MINIMAXH3 (7)
+### CRT/AutoDL/MINIMAXH3 (8)
 
 - `MiniMax H3 AUDIO VAE (CRT AutoDL)`
 - `MiniMax H3 CLIP (CRT AutoDL)`
 - `MiniMax H3 FL2VA Turbo LoRA (CRT AutoDL)`
 - `MiniMax H3 Fun ControlNet (CRT AutoDL)`
+- `MiniMax H3 LoRA (CRT AutoDL)`
 - `MiniMax H3 Model (CRT AutoDL)`
 - `MiniMax H3 REF2VA Turbo LoRA (CRT AutoDL)`
 - `MiniMax H3 VIDEO VAE (CRT AutoDL)`
@@ -117,6 +126,11 @@ Restart ComfyUI after installation or an update.
 - `SAM 3.1 Checkpoint (CRT AutoDL)`
 - `SAM 3D Body Model (CRT AutoDL)`
 - `SAM3DBody RT-DETR Detector (CRT AutoDL)`
+
+### CRT/AutoDL/SENSENOVA (2)
+
+- `SenseNova U1.6 8-Step LoRA (CRT AutoDL)`
+- `SenseNova U1.6 Checkpoint (CRT AutoDL)`
 
 ### CRT/AutoDL/ZIMAGETURBO (3)
 

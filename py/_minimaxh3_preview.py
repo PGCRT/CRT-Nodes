@@ -54,11 +54,10 @@ try:
         def capture_callback(step, x0, x, _pass_steps):
             # Was progress-only; now also forwards preview so the CRT sweep
             # starts immediately (first pass = steps 0..total-1 / total_work).
-            progress.update_absolute(step + 1, total_work)
             try:
                 callback(step, x0, x, total_work)
             except Exception:
-                pass
+                progress.update_absolute(step + 1, total_work)
 
         def replay_callback(step, x0, x, _pass_steps):
             nonlocal replay_finished
@@ -103,19 +102,33 @@ def reset_all_timelines():
             pass
 
 
+def offload_preview_models():
+    """Move any cached TAEH3 preview decoder to CPU so it holds 0 VRAM when idle
+    or during VAE decode, without discarding the loaded weights from RAM."""
+    offloaded = False
+    for p in list(_PREVIEWER_CACHE.values()):
+        dec = getattr(p, "_model", None)
+        if dec is not None and hasattr(dec, "to_cpu"):
+            try:
+                if dec.to_cpu():
+                    offloaded = True
+            except Exception:
+                pass
+    if offloaded:
+        try:
+            comfy.model_management.soft_empty_cache()
+        except Exception:
+            pass
+
+
 def wipe_all_caches():
-    """Hard wipe: drop every buffered frame and force fresh previewer instances
-    on the next run. This is intentionally aggressive — the user explicitly
-    requested that no decoded frame from a previous run ever appears in the
-    next run."""
+    """Drop every buffered preview frame/timeline without forcing a disk reload
+    of taeh3.safetensors on every run."""
     for p in list(_LIVE_PREVIEWERS):
         try:
             p.reset_timeline()
         except Exception:
             pass
-    # Drop cached previewer objects themselves so the next
-    # get_previewer() builds a brand-new instance with zero history.
-    _PREVIEWER_CACHE.clear()
     _LAST_CORE_PREVIEW_META.clear()
 
 
@@ -199,9 +212,23 @@ class _TAEH3Decoder:
         if torch.device(self.device).type == "cuda":
             model.to(memory_format=torch.channels_last)
         self.model = model
+        self._on_device = True
+
+    def ensure_device(self):
+        if not self._on_device:
+            self.model.to(device=self.device, dtype=self.dtype)
+            self._on_device = True
+
+    def to_cpu(self):
+        if self._on_device and torch.device(self.device).type != "cpu":
+            self.model.to(device="cpu")
+            self._on_device = False
+            return True
+        return False
 
     def decode_frames(self, latent_bcthw, frame_indices=None):
         """[B, C, T, H, W] -> list of PIL frames."""
+        self.ensure_device()
         if frame_indices is not None and len(frame_indices) == 1:
             out = self.model.decode(latent_bcthw[:, :, frame_indices[0]:frame_indices[0]+1].to(device=self.device, dtype=self.dtype))
             # Single latent time: take the last temporal output frame.
@@ -673,7 +700,7 @@ def _encode_animated_webp(frames, duration_ms, quality=_POV_QUALITY, max_res=_PO
         if max_res and max_res > 0 and (pf.width > max_res or pf.height > max_res):
             pf = ImageOps.contain(pf, (max_res, max_res), Image.LANCZOS)
         pil_frames.append(pf)
-    duration_ms = int(max(20, min(500, duration_ms)))
+    duration_ms = int(max(20, min(2000, duration_ms)))
     buf = _pyio.BytesIO()
     try:
         pil_frames[0].save(
@@ -779,7 +806,11 @@ class _H3PreviewOverrideWrapper:
             display = [pixel_frames[i] for i in picks]
         else:
             display = pixel_frames
-        return display, len(pixel_frames)
+        # Compute the clip's true full pixel length from the full latent clock
+        # (1, 4, 4, 4, 4 per 5 tokens) rather than the subsampled 16-token span
+        # so playback duration matches the full clip at native FPS.
+        full_px_total = sum((1, 4, 4, 4, 4)[k % 5] for k in range(total))
+        return display, max(full_px_total, len(pixel_frames))
 
     def __call__(self, executor, noise, latent_image, sampler, sigmas, denoise_mask, callback, disable_pbar, seed, latent_shapes=None):
         guider = executor.class_obj
@@ -809,39 +840,40 @@ class _H3PreviewOverrideWrapper:
                 frames, px_total = self._decode_video_frames(x0, shapes)
                 if not frames:
                     raise ValueError("no frames decoded")
-                first = frames[0]
-                w_, h_ = first.width, first.height
-                b64 = None
-                mime = "image/jpeg"
-                duration_ms = 83
-                if len(frames) > 1:
-                    # TRUE PACE: one full loop lasts exactly the clip's real
-                    # duration (decoded pixel length / native fps), regardless
-                    # of how many preview frames are shown.
-                    native_fps = getattr(_PREVIEW_STATE, "fps_override", None)
-                    try:
-                        native_fps = float(native_fps)
-                    except Exception:
-                        native_fps = 0.0
-                    if not (native_fps > 1):
-                        native_fps = _DEFAULT_NATIVE_FPS
-                    real_seconds = px_total / native_fps
-                    duration_ms = int(round(real_seconds * 1000.0 / len(frames)))
-                    b64 = _encode_animated_webp(frames, duration_ms)
-                    mime = "image/webp"
-                if not b64:
-                    if max_res and (first.width > _POV_MAX_RES or first.height > _POV_MAX_RES):
-                        first = ImageOps.contain(first, (_POV_MAX_RES, _POV_MAX_RES), Image.LANCZOS)
-                    buf = _pyio.BytesIO()
-                    first.save(buf, format="JPEG", quality=_POV_QUALITY)
-                    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-                    mime = "image/jpeg"
 
-                display_fps = round(1000.0 / max(1, duration_ms), 2)
+                native_fps = getattr(_PREVIEW_STATE, "fps_override", None)
+                try:
+                    native_fps = float(native_fps)
+                except Exception:
+                    native_fps = 0.0
+                if not (native_fps > 1):
+                    native_fps = _DEFAULT_NATIVE_FPS
 
-                def send(b64=b64, mime=mime, w_=w_, h_=h_, step=step + 1, total=total_steps_, fps=display_fps):
+                def encode_and_send(frames=frames, px_total=px_total, native_fps=native_fps, step=step + 1, total=total_steps_):
                     if server is None or self.node_id is None:
                         return
+                    first = frames[0]
+                    w_, h_ = first.width, first.height
+                    b64 = None
+                    mime = "image/jpeg"
+                    duration_ms = 83
+                    if len(frames) > 1:
+                        # TRUE PACE: one full loop lasts the clip's real
+                        # duration (full pixel length / native fps), regardless
+                        # of how many preview frames are shown.
+                        real_seconds = px_total / native_fps
+                        duration_ms = int(round(real_seconds * 1000.0 / len(frames)))
+                        b64 = _encode_animated_webp(frames, duration_ms)
+                        mime = "image/webp"
+                    if not b64:
+                        if _POV_MAX_RES and (first.width > _POV_MAX_RES or first.height > _POV_MAX_RES):
+                            first = ImageOps.contain(first, (_POV_MAX_RES, _POV_MAX_RES), Image.LANCZOS)
+                        buf = _pyio.BytesIO()
+                        first.save(buf, format="JPEG", quality=_POV_QUALITY)
+                        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                        mime = "image/jpeg"
+
+                    display_fps = round(1000.0 / max(1, duration_ms), 2)
                     server.send_sync(
                         _PREVIEW_OVERRIDE_EVENT,
                         {
@@ -852,13 +884,13 @@ class _H3PreviewOverrideWrapper:
                             "h": int(h_),
                             "step": int(step),
                             "total": int(total),
-                            "fps": float(fps) if mime == "image/webp" else None,
+                            "fps": float(display_fps) if mime == "image/webp" else None,
                             "sigmas": None,
                         },
                         client_id,
                     )
 
-                encoder.submit(send)
+                encoder.submit(encode_and_send)
             except Exception as e:
                 logging.warning(f"[CRT-preview] override preview failed: {e}")
             if callback is not None:
@@ -868,6 +900,7 @@ class _H3PreviewOverrideWrapper:
             return executor(noise, latent_image, sampler, sigmas, denoise_mask, new_callback, disable_pbar, seed, latent_shapes=latent_shapes)
         finally:
             encoder.shutdown(drain_timeout=5.0)
+            offload_preview_models()
 
 
 def apply_h3_preview_override(model, node_id):

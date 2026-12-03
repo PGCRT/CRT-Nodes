@@ -40,6 +40,14 @@ else:
 ATTENTION_METHODS = _ATTENTION_METHODS
 
 
+def _attention_toggle_inputs():
+    return {
+        "patch_cublaslinear": ("BOOLEAN", {"default": False}),
+        "attention_method": (ATTENTION_METHODS, {"default": ATTENTION_METHODS[0]}),
+        "enable_fp16_accumulation": ("BOOLEAN", {"default": True}),
+    }
+
+
 MODELS = {
     "zimage_model": {
         "folder": "diffusion_models",
@@ -173,6 +181,11 @@ MODELS = {
         "filename": "minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
         "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
     },
+    "minimax_h3_model_ref2va_w6a8": {
+        "folder": "diffusion_models",
+        "filename": "minimax_h3_ref2va_pruned_w6a8_g32.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/wip/minimax_h3_ref2va_pruned_w6a8_g32.safetensors",
+    },
     "minimax_h3_clip_int8": {
         "folder": "text_encoders",
         "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
@@ -199,6 +212,86 @@ MODELS = {
             "MiniMaxH3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
         ],
     },
+    "minimax_h3_lora_fl2va_acc_8step": {
+        "folder": "loras",
+        "filename": "MiniMax-H3-FL2VA-Acc-8Step_comfy.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-FL2VA-Acc-8Step_comfy.safetensors",
+    },
+    "minimax_h3_lora_fl2va_acc_8step_pruned": {
+        "folder": "loras",
+        "filename": "MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors",
+    },
+    "minimax_h3_lora_ref2va_acc_8step": {
+        "folder": "loras",
+        "filename": "MiniMax-H3-Ref2VA-Acc-8Step_comfy.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_comfy.safetensors",
+    },
+    "minimax_h3_lora_ref2va_acc_8step_pruned": {
+        "folder": "loras",
+        "filename": "MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors",
+    },
+    "minimax_h3_lora_flashgen_v1_768p_fl2va_4step": {
+        "folder": "loras",
+        "filename": "minimax_h3_4step_lora_flashgen_v1.0_768p_fl2va_pruned_avg_rank_13_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_4step_lora_flashgen_v1.0_768p_fl2va_pruned_avg_rank_13_bf16.safetensors",
+    },
+    "minimax_h3_lora_dmad_4step": {
+        "folder": "loras",
+        "filename": "minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors",
+    },
+    "minimax_h3_lora_dmad_8step": {
+        "folder": "loras",
+        "filename": "minimax_h3_DMAD_8step_full_lora_avg_rank_58_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_DMAD_8step_full_lora_avg_rank_58_bf16.safetensors",
+    },
+    "minimax_h3_lora_elm_longlive_plug_4step": {
+        "folder": "loras",
+        "filename": "minimax_h3_ELM_longlive_plug_4step_lora_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_ELM_longlive_plug_4step_lora_bf16.safetensors",
+    },
+    "minimax_h3_lora_open_regenerate_2k_ic": {
+        "folder": "loras",
+        "filename": "minimax_h3_open_regenerate_2k_ic_lora_avg_rank_21_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_open_regenerate_2k_ic_lora_avg_rank_21_bf16.safetensors",
+    },
+    "minimax_h3_lora_open_regenerate_2k_refiner_r16": {
+        "folder": "loras",
+        "filename": "minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors",
+    },
+    "minimax_h3_lora_open_regenerate_2k_refiner_r384": {
+        "folder": "loras",
+        "filename": "minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors",
+    },
+    "minimax_h3_lora_pdmd_2step": {
+        "folder": "loras",
+        "filename": "minimax_h3_pdmd_2step_lora_avg_rank_38_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_pdmd_2step_lora_avg_rank_38_bf16.safetensors",
+    },
+    "minimax_h3_lora_pdmd_4step": {
+        "folder": "loras",
+        "filename": "minimax_h3_pdmd_4step_lora_avg_rank_57_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_pdmd_4step_lora_avg_rank_57_bf16.safetensors",
+    },
+    "minimax_h3_lora_ref_r256": {
+        "folder": "loras",
+        "filename": "minimax_h3_ref_lora_rank_256_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_ref_lora_rank_256_bf16.safetensors",
+    },
+    "minimax_h3_lora_singularity_v2": {
+        "folder": "loras",
+        "filename": "minimax_h3_singularity_v2_lora_avg_rank_351_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_singularity_v2_lora_avg_rank_351_bf16.safetensors",
+    },
+    "minimax_h3_lora_taomate_fl2va_3step": {
+        "folder": "loras",
+        "filename": "minimax_h3_taomate_fl2va_3step_avg_rank_19_bf16.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/minimax_h3_taomate_fl2va_3step_avg_rank_19_bf16.safetensors",
+    },
     "minimax_h3_audio_vae": {
         "folder": "vae",
         "filename": "minimax_h3_audio_vae_fp32.safetensors",
@@ -206,8 +299,8 @@ MODELS = {
     },
     "minimax_h3_video_vae": {
         "folder": "vae",
-        "filename": "minimax_h3_video_vae_fp16.safetensors",
-        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors",
+        "filename": "minimax_h3_mt_video_vae_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_mt_video_vae_int8_convrot.safetensors",
     },
     "minimax_h3_fun_controlnet": {
         "folder": "controlnet",
@@ -387,6 +480,46 @@ MODELS = {
         "filename": "flux2-vae.safetensors",
         "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
     },
+    # SenseNova U1.6
+    "sensenova_checkpoint_bf16": {
+        "folder": "checkpoints",
+        "filename": "sensenova_u1.6_8b_mot_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/SenseNova-U1/resolve/main/checkpoints/sensenova_u1.6_8b_mot_bf16.safetensors",
+    },
+    "sensenova_checkpoint_int8": {
+        "folder": "checkpoints",
+        "filename": "sensenova_u1.6_8b_mot_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/SenseNova-U1/resolve/main/checkpoints/sensenova_u1.6_8b_mot_int8_convrot.safetensors",
+    },
+    "sensenova_8step_lora": {
+        "folder": "loras",
+        "filename": "sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/SenseNova-U1/resolve/main/loras/sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors",
+    },
+    # Idol (TripoSplat fine-tune for image to Gaussian splat)
+    "idol_model": {
+        "folder": "diffusion_models",
+        "filename": "idol_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Idol/resolve/main/diffusion_models/idol_fp16.safetensors",
+    },
+    "idol_clip_vision": {
+        "folder": "clip_vision",
+        "filename": "dino_v3_vit_h_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Idol/resolve/main/clip_vision/dino_v3_vit_h_bf16.safetensors",
+    },
+    "idol_decoder_vae": {
+        "folder": "vae",
+        "filename": "idol_decoder_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Idol/resolve/main/vae/idol_decoder_fp16.safetensors",
+    },
+    # Same file the Idol repo ships; the flux2-dev URL is shared with the other
+    # Flux2 VAE nodes so one copy on disk validates for all of them (the two
+    # repacks differ by a few metadata bytes and would otherwise re-download).
+    "idol_flux2_vae": {
+        "folder": "vae",
+        "filename": "flux2-vae.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
+    },
 }
 
 
@@ -522,6 +655,15 @@ def _apply_attention_method(model, attention_method):
     model.set_model_optimized_attention(_get_sage_attention(attention_method))
 
 
+def _apply_matmul_options(patch_cublaslinear, enable_fp16_accumulation):
+    if patch_cublaslinear:
+        args.fast.add("cublas_ops")
+    else:
+        args.fast.discard("cublas_ops")
+    if hasattr(torch.backends.cuda.matmul, "allow_fp16_accumulation"):
+        torch.backends.cuda.matmul.allow_fp16_accumulation = enable_fp16_accumulation
+
+
 def _load_diffusion_model(path, weight_dtype="bf16", compute_dtype="bf16"):
     model_options = {}
     dtype = _dtype_map(weight_dtype)
@@ -544,25 +686,16 @@ class _FixedDiffusionLoader:
     RETURN_TYPES = ("MODEL",)
     RETURN_NAMES = ("MODEL",)
     FUNCTION = "load_model"
+    WEIGHT_DTYPE = "bf16"
+    COMPUTE_DTYPE = "bf16"
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "patch_cublaslinear": ("BOOLEAN", {"default": False}),
-                "attention_method": (ATTENTION_METHODS, {"default": ATTENTION_METHODS[0]}),
-                "enable_fp16_accumulation": ("BOOLEAN", {"default": True}),
-            }
-        }
+        return {"required": _attention_toggle_inputs()}
 
     def load_model(self, patch_cublaslinear, attention_method, enable_fp16_accumulation):
-        if patch_cublaslinear:
-            args.fast.add("cublas_ops")
-        else:
-            args.fast.discard("cublas_ops")
-        if hasattr(torch.backends.cuda.matmul, "allow_fp16_accumulation"):
-            torch.backends.cuda.matmul.allow_fp16_accumulation = enable_fp16_accumulation
-        model = _load_diffusion_model(ensure_model(self.MODEL_KEY))
+        _apply_matmul_options(patch_cublaslinear, enable_fp16_accumulation)
+        model = _load_diffusion_model(ensure_model(self.MODEL_KEY), self.WEIGHT_DTYPE, self.COMPUTE_DTYPE)
         _apply_attention_method(model, attention_method)
         return (model,)
 
@@ -773,6 +906,27 @@ class _FixedLoRALoader:
         return (model_lora,)
 
 
+class _FixedLoRASelector(_FixedLoRALoader):
+    """LoRA loader with a dropdown of variants."""
+
+    OPTIONS: dict[str, str] = {}
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        names = list(cls.OPTIONS.keys())
+        return {
+            "required": {
+                "model": ("MODEL",),
+                "lora_name": (names, {"default": names[0]}),
+                "strength_model": ("FLOAT", {"default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01}),
+            }
+        }
+
+    def load_lora(self, model, lora_name, strength_model):
+        self.MODEL_KEY = self.OPTIONS[lora_name]
+        return super().load_lora(model, strength_model)
+
+
 class _FixedControlNetLoader:
     RETURN_TYPES = ("H3_FUN_CONTROL",)
     RETURN_NAMES = ("control_net",)
@@ -813,24 +967,16 @@ class _GGUFModelLoader:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "patch_cublaslinear": ("BOOLEAN", {"default": False}),
-                "attention_method": (ATTENTION_METHODS, {"default": ATTENTION_METHODS[0]}),
-                "enable_fp16_accumulation": ("BOOLEAN", {"default": True}),
-                "dequant_dtype": (["default", "target", "float32", "float16", "bfloat16"], {"default": "default"}),
-                "patch_dtype": (["default", "target", "float32", "float16", "bfloat16"], {"default": "default"}),
-                "patch_on_device": ("BOOLEAN", {"default": False}),
-            }
-        }
+        required = _attention_toggle_inputs()
+        required.update({
+            "dequant_dtype": (["default", "target", "float32", "float16", "bfloat16"], {"default": "default"}),
+            "patch_dtype": (["default", "target", "float32", "float16", "bfloat16"], {"default": "default"}),
+            "patch_on_device": ("BOOLEAN", {"default": False}),
+        })
+        return {"required": required}
 
     def load_gguf_model(self, patch_cublaslinear, attention_method, enable_fp16_accumulation, dequant_dtype, patch_dtype, patch_on_device):
-        if patch_cublaslinear:
-            args.fast.add("cublas_ops")
-        else:
-            args.fast.discard("cublas_ops")
-        if hasattr(torch.backends.cuda.matmul, "allow_fp16_accumulation"):
-            torch.backends.cuda.matmul.allow_fp16_accumulation = enable_fp16_accumulation
+        _apply_matmul_options(patch_cublaslinear, enable_fp16_accumulation)
 
         gguf_nodes = self._get_gguf_module()
         ops = gguf_nodes.ops.GGMLOps()
@@ -988,6 +1134,7 @@ class MiniMaxH3ModelSelector(_FixedDiffusionSelector):
         "FL2VA Light W4A8": "minimax_h3_model_fl2va_w4a8",
         "REF2VA": "minimax_h3_model_ref2va",
         "REF2VA Light W4A8": "minimax_h3_model_ref2va_w4a8",
+        "REF2VA W6A8": "minimax_h3_model_ref2va_w6a8",
     }
 
 
@@ -1007,6 +1154,30 @@ class MiniMaxH3CLIPSelector(_FixedCLIPSelector):
     OPTIONS = {
         "INT8": "minimax_h3_clip_int8",
         "NVFP4": "minimax_h3_clip_nvfp4",
+    }
+
+
+class MiniMaxH3LoRASelector(_FixedLoRASelector):
+    CATEGORY = "CRT/AutoDL/MINIMAXH3"
+    OPTIONS = {
+        "FL2VA Turbo 4-Step v1.1 (LightX2V)": "minimax_h3_fl2va_turbo_lora",
+        "REF2VA Turbo 4-Step v0.1 (LightX2V)": "minimax_h3_ref2va_turbo_lora",
+        "FL2VA Acc 8-Step": "minimax_h3_lora_fl2va_acc_8step",
+        "FL2VA Acc 8-Step (Pruned)": "minimax_h3_lora_fl2va_acc_8step_pruned",
+        "REF2VA Acc 8-Step": "minimax_h3_lora_ref2va_acc_8step",
+        "REF2VA Acc 8-Step (Pruned)": "minimax_h3_lora_ref2va_acc_8step_pruned",
+        "FL2VA FlashGen v1.0 768p 4-Step (Pruned r13)": "minimax_h3_lora_flashgen_v1_768p_fl2va_4step",
+        "DMAD 4-Step Full (r39)": "minimax_h3_lora_dmad_4step",
+        "DMAD 8-Step Full (r58)": "minimax_h3_lora_dmad_8step",
+        "ELM LongLive Plug 4-Step": "minimax_h3_lora_elm_longlive_plug_4step",
+        "Open Regenerate 2K IC (r21)": "minimax_h3_lora_open_regenerate_2k_ic",
+        "Open Regenerate 2K Refiner (r16)": "minimax_h3_lora_open_regenerate_2k_refiner_r16",
+        "Open Regenerate 2K Refiner (r384)": "minimax_h3_lora_open_regenerate_2k_refiner_r384",
+        "PDMD 2-Step (r38)": "minimax_h3_lora_pdmd_2step",
+        "PDMD 4-Step (r57)": "minimax_h3_lora_pdmd_4step",
+        "Ref LoRA (r256)": "minimax_h3_lora_ref_r256",
+        "Singularity v2 (r351)": "minimax_h3_lora_singularity_v2",
+        "FL2VA TaoMate 3-Step (r19)": "minimax_h3_lora_taomate_fl2va_3step",
     }
 
 
@@ -1131,6 +1302,26 @@ class Pixal3DTextureVAE(_CoreVAELoader):
     MODEL_KEY = "pixal3d_texture_vae"
 
 
+def _load_checkpoint_simple(key):
+    from nodes import CheckpointLoaderSimple
+
+    ensure_model(key)
+    return CheckpointLoaderSimple().load_checkpoint(MODELS[key]["filename"])
+
+
+def _load_checkpoint_with_attention(key, patch_cublaslinear, attention_method, enable_fp16_accumulation):
+    _apply_matmul_options(patch_cublaslinear, enable_fp16_accumulation)
+    model, clip, vae, _ = comfy.sd.load_checkpoint_guess_config(
+        ensure_model(key),
+        output_vae=True,
+        output_clip=True,
+        output_clipvision=False,
+        embedding_directory=folder_paths.get_folder_paths("embeddings"),
+    )
+    _apply_attention_method(model, attention_method)
+    return (model, clip, vae)
+
+
 def _call_core_node(core_cls, **kwargs):
     """Download-free delegate: run a native V3 node's execute() and unwrap NodeOutput."""
     result = core_cls.execute(**kwargs)
@@ -1172,9 +1363,9 @@ class SAM3BodyMoGeModel(Pixal3DMoGeModel):
     CATEGORY = "CRT/AutoDL/SAM3Body"
 
 
-class Pixal3DBiRefNet(_CoreComboDelegate):
-    CATEGORY = "CRT/AutoDL/Pixal3D"
-    MODEL_KEY = "birefnet_model"
+class _BiRefNetLoader(_CoreComboDelegate):
+    """Download a BiRefNet model, then delegate to the native background-removal loader."""
+
     RETURN_TYPES = ("BACKGROUND_REMOVAL",)
     RETURN_NAMES = ("bg_model",)
 
@@ -1184,6 +1375,11 @@ class Pixal3DBiRefNet(_CoreComboDelegate):
         self.CORE_NODE = LoadBackgroundRemovalModel
         self.WIDGET = "bg_removal_name"
         return super().load_model()
+
+
+class Pixal3DBiRefNet(_BiRefNetLoader):
+    CATEGORY = "CRT/AutoDL/Pixal3D"
+    MODEL_KEY = "birefnet_model"
 
 
 # SAM3DBody
@@ -1209,17 +1405,49 @@ class SAM3BodyModelSelector(_CoreComboDelegate):
         return _call_core_node(SAM3DBody_Loader, model_file=MODELS[key]["filename"])
 
 
-class SAM3BodyCheckpoint(_CoreComboDelegate):
-    CATEGORY = "CRT/AutoDL/SAM3Body"
-    MODEL_KEY = "sam3_checkpoint"
+class _FixedCheckpointLoader:
     RETURN_TYPES = ("MODEL", "CLIP", "VAE")
     RETURN_NAMES = ("MODEL", "CLIP", "VAE")
+    FUNCTION = "load_checkpoint"
+    ATTENTION_TOGGLES = False
 
-    def load_model(self):
-        from nodes import CheckpointLoaderSimple
+    @classmethod
+    def INPUT_TYPES(cls):
+        required = {}
+        if cls.ATTENTION_TOGGLES:
+            required.update(_attention_toggle_inputs())
+        return {"required": required}
 
-        ensure_model(self.MODEL_KEY)
-        return CheckpointLoaderSimple().load_checkpoint(MODELS[self.MODEL_KEY]["filename"])
+    def load_checkpoint(self, **kwargs):
+        if self.ATTENTION_TOGGLES:
+            return _load_checkpoint_with_attention(self.MODEL_KEY, **kwargs)
+        return _load_checkpoint_simple(self.MODEL_KEY)
+
+
+class _FixedCheckpointSelector(_FixedCheckpointLoader):
+    """Checkpoint loader with a dropdown of model variants."""
+
+    OPTIONS: dict[str, str] = {}
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        inputs = super().INPUT_TYPES()
+        names = list(cls.OPTIONS.keys())
+        new_required = {
+            "model_name": (names, {"default": names[0]}),
+        }
+        new_required.update(inputs["required"])
+        inputs["required"] = new_required
+        return inputs
+
+    def load_checkpoint(self, model_name, **kwargs):
+        self.MODEL_KEY = self.OPTIONS[model_name]
+        return super().load_checkpoint(**kwargs)
+
+
+class SAM3BodyCheckpoint(_FixedCheckpointLoader):
+    CATEGORY = "CRT/AutoDL/SAM3Body"
+    MODEL_KEY = "sam3_checkpoint"
 
 
 class SAM3BodyRTDETRDetector(_FixedDiffusionLoader):
@@ -1267,6 +1495,49 @@ class MossImageCLIP(_FixedCLIPLoader):
     CLIP_TYPE = "moss_image"
 
 
+# SenseNova U1.6
+class SenseNovaCheckpoint(_FixedCheckpointSelector):
+    CATEGORY = "CRT/AutoDL/SENSENOVA"
+    ATTENTION_TOGGLES = True
+    OPTIONS = {
+        "INT8 ConvRot": "sensenova_checkpoint_int8",
+        "BF16": "sensenova_checkpoint_bf16",
+    }
+
+
+class SenseNova8StepLoRA(_FixedLoRALoader):
+    CATEGORY = "CRT/AutoDL/SENSENOVA"
+    MODEL_KEY = "sensenova_8step_lora"
+
+
+# Idol (TripoSplat)
+class IdolModel(_FixedDiffusionLoader):
+    CATEGORY = "CRT/AutoDL/IDOL"
+    MODEL_KEY = "idol_model"
+    WEIGHT_DTYPE = "default"
+    COMPUTE_DTYPE = "default"
+
+
+class IdolCLIPVision(_FixedCLIPVisionLoader):
+    CATEGORY = "CRT/AutoDL/IDOL"
+    MODEL_KEY = "idol_clip_vision"
+
+
+class IdolDecoderVAE(_CoreVAELoader):
+    CATEGORY = "CRT/AutoDL/IDOL"
+    MODEL_KEY = "idol_decoder_vae"
+
+
+class IdolFlux2VAE(_CoreVAELoader):
+    CATEGORY = "CRT/AutoDL/IDOL"
+    MODEL_KEY = "idol_flux2_vae"
+
+
+class IdolBiRefNet(_BiRefNetLoader):
+    CATEGORY = "CRT/AutoDL/IDOL"
+    MODEL_KEY = "birefnet_model"
+
+
 NODE_CLASS_MAPPINGS = {
     "CRTAutoDLZImageTurboModel": ZImageTurboModel,
     "CRTAutoDLZImageTurboVAE": ZImageTurboVAE,
@@ -1293,6 +1564,7 @@ NODE_CLASS_MAPPINGS = {
     "CRTAutoDLMiniMaxH3AudioVAE": MiniMaxH3AudioVAE,
     "CRTAutoDLMiniMaxH3VideoVAE": MiniMaxH3VideoVAE,
     "CRTAutoDLMiniMaxH3CLIPSelector": MiniMaxH3CLIPSelector,
+    "CRTAutoDLMiniMaxH3LoRASelector": MiniMaxH3LoRASelector,
     "CRTAutoDLMiniMaxH3FL2VATurboLoRA": MiniMaxH3FL2VATurboLoRA,
     "CRTAutoDLMiniMaxH3REF2VATurboLoRA": MiniMaxH3REF2VATurboLoRA,
     "CRTAutoDLMiniMaxH3FunControlNet": MiniMaxH3FunControlNet,
@@ -1324,6 +1596,13 @@ NODE_CLASS_MAPPINGS = {
     "CRTAutoDLMossImageModel": MossImageModel,
     "CRTAutoDLMossImageVAE": MossImageVAE,
     "CRTAutoDLMossImageCLIP": MossImageCLIP,
+    "CRTAutoDLSenseNovaCheckpoint": SenseNovaCheckpoint,
+    "CRTAutoDLSenseNova8StepLoRA": SenseNova8StepLoRA,
+    "CRTAutoDLIdolModel": IdolModel,
+    "CRTAutoDLIdolCLIPVision": IdolCLIPVision,
+    "CRTAutoDLIdolDecoderVAE": IdolDecoderVAE,
+    "CRTAutoDLIdolFlux2VAE": IdolFlux2VAE,
+    "CRTAutoDLIdolBiRefNet": IdolBiRefNet,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -1352,6 +1631,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CRTAutoDLMiniMaxH3AudioVAE": "MiniMax H3 AUDIO VAE (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3VideoVAE": "MiniMax H3 VIDEO VAE (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3CLIPSelector": "MiniMax H3 CLIP (CRT AutoDL)",
+    "CRTAutoDLMiniMaxH3LoRASelector": "MiniMax H3 LoRA (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3FL2VATurboLoRA": "MiniMax H3 FL2VA Turbo LoRA (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3REF2VATurboLoRA": "MiniMax H3 REF2VA Turbo LoRA (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3FunControlNet": "MiniMax H3 Fun ControlNet (CRT AutoDL)",
@@ -1383,4 +1663,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CRTAutoDLMossImageModel": "MOSS-Image Model (CRT AutoDL)",
     "CRTAutoDLMossImageVAE": "MOSS-Image VAE (CRT AutoDL)",
     "CRTAutoDLMossImageCLIP": "MOSS-Image CLIP Qwen3.5-9B (CRT AutoDL)",
+    "CRTAutoDLSenseNovaCheckpoint": "SenseNova U1.6 Checkpoint (CRT AutoDL)",
+    "CRTAutoDLSenseNova8StepLoRA": "SenseNova U1.6 8-Step LoRA (CRT AutoDL)",
+    "CRTAutoDLIdolModel": "Idol Model (CRT AutoDL)",
+    "CRTAutoDLIdolCLIPVision": "Idol CLIP Vision DINOv3 (CRT AutoDL)",
+    "CRTAutoDLIdolDecoderVAE": "Idol Decoder VAE (CRT AutoDL)",
+    "CRTAutoDLIdolFlux2VAE": "Idol Flux2 VAE (CRT AutoDL)",
+    "CRTAutoDLIdolBiRefNet": "Idol BiRefNet Background Removal (CRT AutoDL)",
 }

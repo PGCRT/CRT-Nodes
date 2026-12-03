@@ -56,53 +56,58 @@ function h3usBuildPreviewWidget(node) {
   node.addDOMWidget("h3us_live_preview", "preview", wrap, { serialize: false });
 
   let currentUrl = null;
+  let latestSeq = 0;
+
+  const clearTabPreview = () => {
+    const tabImg = node.h3usUI?.previewImage;
+    if (tabImg && tabImg !== img) {
+      tabImg.removeAttribute("src");
+      tabImg.style.display = "none";
+    }
+  };
 
   const handler = (data) => {
     try {
       if (!data) return;
       if (Array.isArray(data.sigmas)) {
-        // New run: drop the previous run's animation immediately.
+        // New run: drop the previous run's animation immediately in both views.
+        latestSeq += 1;
+        clearTabPreview();
+        img.style.display = "none";
+        img.removeAttribute("src");
+        placeholder.style.display = "flex";
         if (currentUrl) {
           URL.revokeObjectURL(currentUrl);
           currentUrl = null;
         }
-        img.style.display = "none";
-        img.removeAttribute("src");
-        placeholder.style.display = "flex";
       }
       if (typeof data.image !== "string") return;
       const blob = h3usB64ToBlob(data.image, data.mime || "image/webp");
       const url = URL.createObjectURL(blob);
+      const seq = ++latestSeq;
       if (Number.isFinite(data.w) && Number.isFinite(data.h) && data.w > 0 && data.h > 0) {
         wrap.style.aspectRatio = `${data.w} / ${data.h}`;
       }
       const promote = () => {
-        if (currentUrl === url && img.src !== url) {
-          img.src = url;
-        } else {
-          img.src = url;
+        if (seq !== latestSeq) {
+          URL.revokeObjectURL(url);
+          return;
         }
         img.style.display = "block";
         placeholder.style.display = "none";
+        const tabImg = node.h3usUI?.previewImage;
+        if (tabImg && tabImg !== img) {
+          tabImg.src = url;
+          tabImg.style.display = "block";
+        }
         const previous = currentUrl;
         currentUrl = url;
         if (previous && previous !== url) {
           window.setTimeout(() => URL.revokeObjectURL(previous), 500);
         }
       };
-      if (typeof img.decode === "function") {
-        img.addEventListener("load", promote, { once: true });
-        img.src = url;
-      } else {
-        img.src = url;
-        promote();
-      }
-      // Mirror into the PREVIEW tab image when that view exists.
-      const tabImg = node.h3usUI?.previewImage;
-      if (tabImg && tabImg !== img) {
-        tabImg.src = url;
-        tabImg.style.display = "block";
-      }
+      img.src = url;
+      promote();
     } catch (err) {
       console.warn("[CRT H3] preview override decode failed:", err);
     }
@@ -110,6 +115,8 @@ function h3usBuildPreviewWidget(node) {
 
   node._crtH3PreviewHandler = handler;
   node._h3usPovCleanup = () => {
+    latestSeq += 1;
+    clearTabPreview();
     if (currentUrl) URL.revokeObjectURL(currentUrl);
     currentUrl = null;
     node._crtH3PreviewHandler = null;
@@ -246,17 +253,25 @@ function getComboOptions(widget) {
 
 // Sub-knobs with progressive disclosure. Each field maps to a list of
 // conditions that must ALL hold: a string means "master is truthy", an object
-// means "master equals value". The de-rope tuning knobs only appear when the
-// preset is Custom, so the section stays a single dropdown by default.
+// with `notIn` means "master is not one of those named presets" (so both
+// "Custom" and legacy preset names reveal the individual tuning knobs).
+const DEROPE_NAMED_PRESETS = new Set([
+  "Balanced (recommended)",
+  "Fast action (sharper)",
+  "Camera motion",
+  "End burst",
+  "Uniform x4 (reference)",
+]);
+
 const SUB_FIELD_MASTERS = {
   derope_preset: ["enable_derope"],
   enable_derope_adapter: ["enable_derope"],
-  derope_inject: ["enable_derope", { master: "derope_preset", value: "Custom" }],
-  derope_audio: ["enable_derope", { master: "derope_preset", value: "Custom" }],
-  derope_mode: ["enable_derope", { master: "derope_preset", value: "Custom" }],
-  derope_profile: ["enable_derope", { master: "derope_preset", value: "Custom" }],
-  derope_abstain: ["enable_derope", { master: "derope_preset", value: "Custom" }],
-  derope_protect_tail: ["enable_derope", { master: "derope_preset", value: "Custom" }],
+  derope_inject: ["enable_derope", { master: "derope_preset", notIn: DEROPE_NAMED_PRESETS }],
+  derope_audio: ["enable_derope", { master: "derope_preset", notIn: DEROPE_NAMED_PRESETS }],
+  derope_mode: ["enable_derope", { master: "derope_preset", notIn: DEROPE_NAMED_PRESETS }],
+  derope_profile: ["enable_derope", { master: "derope_preset", notIn: DEROPE_NAMED_PRESETS }],
+  derope_abstain: ["enable_derope", { master: "derope_preset", notIn: DEROPE_NAMED_PRESETS }],
+  derope_protect_tail: ["enable_derope", { master: "derope_preset", notIn: DEROPE_NAMED_PRESETS }],
 };
 
 function fieldLabel(name) {
@@ -976,14 +991,22 @@ class MiniMaxH3UnifiedSamplerUI {
     const select = document.createElement("select");
     select.className = "crt-h3us-select";
 
-    for (const optionValue of getComboOptions(widget)) {
+    const options = getComboOptions(widget);
+    const currentValue = String(widget.value ?? "");
+    for (const optionValue of options) {
       const option = document.createElement("option");
       option.value = String(optionValue);
       option.textContent = String(optionValue);
       select.appendChild(option);
     }
+    if (currentValue && !options.includes(currentValue)) {
+      const legacyOption = document.createElement("option");
+      legacyOption.value = currentValue;
+      legacyOption.textContent = currentValue;
+      select.appendChild(legacyOption);
+    }
 
-    select.value = String(widget.value ?? "");
+    select.value = currentValue;
     select.addEventListener("change", () => this.writeWidget(name, widget, select.value));
     this.registerControl(name, { kind: "combo", element: select, widget });
     return select;
@@ -1072,6 +1095,9 @@ class MiniMaxH3UnifiedSamplerUI {
       if (behaviour) {
         parsed = clampValue(parsed);
         parsed = behaviour.snap(parsed);
+        parsed = clampValue(parsed);
+      } else if (isIntStep) {
+        parsed = clampValue(Math.round(parsed));
       }
       input.value = parsed;
       this.writeWidget(name, widget, parsed);
@@ -1084,7 +1110,7 @@ class MiniMaxH3UnifiedSamplerUI {
       if (!Number.isFinite(current)) current = defaultNumber;
       let next = clampValue(current + direction * stepSize);
       if (behaviour) {
-        next = behaviour.snap(next);
+        next = clampValue(behaviour.snap(next));
       } else if (isIntStep) {
         next = Math.round(next);
       } else {
@@ -1094,7 +1120,9 @@ class MiniMaxH3UnifiedSamplerUI {
       this.writeWidget(name, widget, next);
     };
 
+    let activeStopHold = null;
     const startHold = (direction) => {
+      if (activeStopHold) activeStopHold();
       applyDelta(direction);
       let repeatId = null;
       const kickoffId = window.setTimeout(() => {
@@ -1104,9 +1132,18 @@ class MiniMaxH3UnifiedSamplerUI {
         window.clearTimeout(kickoffId);
         if (repeatId !== null) window.clearInterval(repeatId);
         window.removeEventListener("mouseup", stop);
+        window.removeEventListener("blur", stop);
+        window.removeEventListener("contextmenu", stop);
+        if (activeStopHold === stop) activeStopHold = null;
       };
+      activeStopHold = stop;
       window.addEventListener("mouseup", stop, { once: true });
+      window.addEventListener("blur", stop, { once: true });
+      window.addEventListener("contextmenu", stop, { once: true });
     };
+    this.cleanups.push(() => {
+      if (activeStopHold) activeStopHold();
+    });
 
     minus.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
@@ -1150,6 +1187,31 @@ class MiniMaxH3UnifiedSamplerUI {
   writeWidget(name, widget, value) {
     const previous = widget.value;
     widget.value = value;
+    // Mirror every scalar change into properties.h3us_widgets immediately so
+    // it is never stale even before LiteGraph invokes onSerialize().
+    if (
+      widget.serialize !== false &&
+      (typeof value === "number" || typeof value === "boolean" || typeof value === "string")
+    ) {
+      try {
+        this.node.properties ??= {};
+        this.node.properties.h3us_widgets ??= {};
+        this.node.properties.h3us_widgets[name] = value;
+      } catch {}
+    }
+    // Keep duplicate controls for the same widget (e.g. aspect_ratio on T2V and R2V) in sync.
+    for (const control of this.controls.get(name) || []) {
+      if (control.kind === "bool") {
+        const checked = Boolean(value);
+        control.element.checked = checked;
+        control.label.textContent = checked ? "Enabled" : "Disabled";
+        control.toggle.classList.toggle("on", checked);
+      } else if (control.kind === "combo") {
+        control.element.value = String(value ?? "");
+      } else if (control.kind === "number" && document.activeElement !== control.element) {
+        control.element.value = String(value);
+      }
+    }
     if (typeof widget.callback === "function") {
       try {
         widget.callback(value, app.canvas, this.node, undefined, widget);
@@ -1169,8 +1231,6 @@ class MiniMaxH3UnifiedSamplerUI {
       if (this.activeView === previous) {
         this.activeView = this.mode;
       }
-      // Immediate name-keyed persist - survives F5 even before the next
-      // serialize (which needs the new JS to have run once).
       try {
         this.node.properties ??= {};
         this.node.properties.h3us_mode = String(value);
@@ -1210,6 +1270,10 @@ class MiniMaxH3UnifiedSamplerUI {
 
     const row = document.createElement("div");
     row.className = "crt-h3us-field";
+    const tooltip = widget?.options?.tooltip;
+    if (tooltip) {
+      row.title = String(tooltip);
+    }
 
     const label = document.createElement("div");
     label.className = "crt-h3us-label";
@@ -1280,7 +1344,14 @@ class MiniMaxH3UnifiedSamplerUI {
           const shown = behaviour ? behaviour.snap(widget.value) : widget.value;
           control.element.value = String(shown);
         } else {
-          control.element.value = String(widget.value ?? "");
+          const val = String(widget.value ?? "");
+          if (control.kind === "combo" && val && !Array.from(control.element.options).some((o) => o.value === val)) {
+            const legacyOption = document.createElement("option");
+            legacyOption.value = val;
+            legacyOption.textContent = val;
+            control.element.appendChild(legacyOption);
+          }
+          control.element.value = val;
         }
       }
     }
@@ -1355,6 +1426,8 @@ class MiniMaxH3UnifiedSamplerUI {
       const enabled = (entry.conditions || []).every((c) => {
         const widget = getWidget(this.node, typeof c === "string" ? c : c.master);
         if (!widget) return false;
+        if (typeof c === "string") return Boolean(widget.value);
+        if (c.notIn instanceof Set) return !c.notIn.has(String(widget.value));
         return c.value === undefined
           ? Boolean(widget.value)
           : String(widget.value) === String(c.value);
@@ -1373,30 +1446,10 @@ class MiniMaxH3UnifiedSamplerUI {
     this.livePreviewControl.toggle.classList.toggle("on", checked);
   }
 
-  isTAESDActive() {
-    try {
-      const value =
-        app.ui?.settings?.getSettingValue?.("Comfy.PreviewMethod") ??
-        app.ui?.settings?.getSettingValue?.("preview_method") ??
-        "";
-      return String(value).toLowerCase().includes("taesd");
-    } catch {
-      return false;
-    }
-  }
-
   ensureTAESDPreviewMethod() {
-    if (!this.isLivePreviewEnabled()) return;
-    if (this.isTAESDActive()) return;
-    try {
-      const settings = app.ui?.settings;
-      if (typeof settings?.setSettingValue === "function") {
-        settings.setSettingValue("Comfy.PreviewMethod", "taesd");
-        settings.setSettingValue("preview_method", "taesd");
-      }
-    } catch {
-      // Ignore
-    }
+    // Live preview is delivered via crt_minimaxh3_preview (backend forces core
+    // preview_method="none" during sampling), so never mutate the user's global
+    // Comfy.PreviewMethod setting.
   }
 
   updatePreviewStatus() {
@@ -1406,12 +1459,15 @@ class MiniMaxH3UnifiedSamplerUI {
       this.previewStatus.textContent = "Live preview inactive";
       return;
     }
-    this.ensureTAESDPreviewMethod();
-    const live = this.isTAESDActive();
-    this.previewStatus.classList.toggle("live", live);
-    this.previewStatus.textContent = live
-      ? "Live preview active (taeh3 / RGB factors)"
-      : "Enable TAESD in settings for live preview";
+    this.previewStatus.classList.add("live");
+    this.previewStatus.textContent = "Live preview active (taeh3 / RGB factors)";
+  }
+
+  _matchesNodeId(candidate) {
+    if (candidate == null) return false;
+    const target = String(this.node.id);
+    const id = String(candidate);
+    return id === target || id.endsWith(":" + target);
   }
 
   bindPreview() {
@@ -1435,7 +1491,7 @@ class MiniMaxH3UnifiedSamplerUI {
       const payload = event.detail;
       if (!payload) return;
       const nodeId = payload.nodeId ?? payload.node_id ?? payload.displayNodeId;
-      if (nodeId !== undefined && String(nodeId) !== String(this.node.id)) return;
+      if (nodeId !== undefined && !this._matchesNodeId(nodeId)) return;
       if (payload instanceof Blob) {
         applyPreviewBlob(payload);
       } else if (payload.blob instanceof Blob) {
@@ -1449,7 +1505,7 @@ class MiniMaxH3UnifiedSamplerUI {
     // them only while this node is the one executing.
     this.previewStepHandler = (event) => {
       if (!(event.detail instanceof Blob)) return;
-      if (String(this.executingNodeId ?? "") !== String(this.node.id)) return;
+      if (!this._matchesNodeId(this.executingNodeId)) return;
       applyPreviewBlob(event.detail);
     };
 
@@ -1518,7 +1574,7 @@ class MiniMaxH3UnifiedSamplerUI {
       }
       this.executingNodeId = nodeId ?? null;
       // New run of *this* node - drop the stale image from the previous run.
-      if (String(nodeId ?? "") === String(this.node.id)) {
+      if (this._matchesNodeId(nodeId)) {
         this.clearPreview();
       }
       if (detail === null) this.setGenerating(false);
@@ -1623,7 +1679,7 @@ app.registerExtension({
     // LiteGraph restores widget values positionally, which silently drops them
     // whenever the saved array no longer lines up with the live widgets list.
     // Mirror every scalar widget into properties by name and reapply on load.
-    const snapshotWidgets = (node) => {
+    const snapshotWidgets = (node, serializedObj = null) => {
       try {
         const map = {};
         for (const widget of node.widgets || []) {
@@ -1640,6 +1696,10 @@ app.registerExtension({
         }
         node.properties ??= {};
         node.properties.h3us_widgets = map;
+        if (serializedObj && typeof serializedObj === "object") {
+          serializedObj.properties ??= {};
+          serializedObj.properties.h3us_widgets = { ...map };
+        }
       } catch {
         // Serialization must never fail because of the mirror.
       }
@@ -1783,9 +1843,9 @@ app.registerExtension({
         return result;
       };
 
-      nodeType.prototype.onSerialize = function () {
+      nodeType.prototype.onSerialize = function (o) {
         const result = originalOnSerialize?.apply(this, arguments);
-        snapshotWidgets(this);
+        snapshotWidgets(this, o);
         return result;
       };
 
@@ -1879,9 +1939,16 @@ app.registerExtension({
           if (info && info.fam === fam && inp.link != null && info.n > hi) hi = info.n;
         }
         let allowed = Math.max(1, hi);
-        if (hi >= 1 && hi < fam.max) {
-          const gateOk = !fam.gate || cfgHasLink(node, fam.gate + (hi + 1) + CONFIG_SUFFIX);
-          if (!fam.gate || gateOk) allowed = hi + 1;
+        if (fam.gate) {
+          // Expose paired Ref Video Audio slots up to the highest connected
+          // Ref Video ordinal even if earlier Ref Video Audio slots are empty.
+          let gateHi = 0;
+          for (let n = 1; n <= fam.max; n++) {
+            if (cfgHasLink(node, fam.gate + n + CONFIG_SUFFIX)) gateHi = n;
+          }
+          allowed = Math.min(fam.max, Math.max(allowed, gateHi));
+        } else if (hi >= 1 && hi < fam.max) {
+          allowed = hi + 1;
         }
         allowedByFam.set(fam, allowed);
       }
@@ -1923,9 +1990,21 @@ app.registerExtension({
           }
           const insertAt = idx + 1;
           node.addInput(name, fam.type);
-          // addInput appends at end — move it to insertAt
+          // addInput appends at end — move it to insertAt and re-index any
+          // shifted downstream links so their target_slot stays accurate.
           const added = node.inputs.pop();
           node.inputs.splice(insertAt, 0, added);
+          const links = node.graph?.links;
+          for (let j = insertAt + 1; j < node.inputs.length; j++) {
+            const linkId = node.inputs[j]?.link;
+            if (linkId == null) continue;
+            const link =
+              (typeof node.graph?.getLink === "function" ? node.graph.getLink(linkId) : null) ??
+              (links instanceof Map ? links.get(linkId) : links?.[linkId]);
+            if (link && link.target_id === node.id) {
+              link.target_slot = j;
+            }
+          }
           changed = true;
         }
       }
@@ -1936,8 +2015,17 @@ app.registerExtension({
     }
     function scheduleConfigUpdate(node) {
       window.clearTimeout(node._h3usCfgTimer);
-      node._h3usCfgTimer = window.setTimeout(() => updateConfigSlots(node), 20);
-      requestAnimationFrame(() => updateConfigSlots(node));
+      if (node._h3usCfgRaf != null) {
+        cancelAnimationFrame(node._h3usCfgRaf);
+      }
+      node._h3usCfgTimer = window.setTimeout(() => {
+        node._h3usCfgTimer = null;
+        updateConfigSlots(node);
+      }, 20);
+      node._h3usCfgRaf = requestAnimationFrame(() => {
+        node._h3usCfgRaf = null;
+        updateConfigSlots(node);
+      });
     }
     nodeType.prototype.onNodeCreated = function () {
       const r = originalOnNodeCreated?.apply(this, arguments);
@@ -1956,6 +2044,11 @@ app.registerExtension({
     };
     nodeType.prototype.onRemoved = function () {
       window.clearTimeout(this._h3usCfgTimer);
+      this._h3usCfgTimer = null;
+      if (this._h3usCfgRaf != null) {
+        cancelAnimationFrame(this._h3usCfgRaf);
+        this._h3usCfgRaf = null;
+      }
       return originalOnRemoved?.apply(this, arguments);
     };
   },

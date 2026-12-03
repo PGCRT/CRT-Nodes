@@ -485,6 +485,15 @@ def _weights_for_call(cfg, transformer_options, context):
     return weights, ranges, appended
 
 
+def _pause_malloc_graph():
+    try:
+        import comfy.model_prefetch
+        return comfy.model_prefetch.pause_malloc_graph()
+    except Exception:
+        import contextlib
+        return contextlib.nullcontext()
+
+
 def _index_tensors(state, device, dtype):
     cached = state["cache"].get((device, dtype))
     if cached is None:
@@ -492,12 +501,16 @@ def _index_tensors(state, device, dtype):
             return (torch.tensor(positions, device=device, dtype=torch.long),
                     torch.tensor(mults, device=device, dtype=dtype).view(1, 1, -1, 1))
 
-        cached = {
-            "global": build(*state["global"]) if state["global"][0] else None,
-            "groups": [build(positions, mults) for positions, mults in state["groups"]],
-            "timed": (torch.tensor(state["timed_positions"], device=device, dtype=torch.long)
-                      if state["timed_positions"] else None),
-        }
+        # Cached across all DiT blocks (outside any single block's malloc_scope);
+        # allocating inside comfy_aimdo's malloc_graph causes a C++ abort when
+        # freed after the block scope ends.
+        with _pause_malloc_graph():
+            cached = {
+                "global": build(*state["global"]) if state["global"][0] else None,
+                "groups": [build(positions, mults) for positions, mults in state["groups"]],
+                "timed": (torch.tensor(state["timed_positions"], device=device, dtype=torch.long)
+                          if state["timed_positions"] else None),
+            }
         state["cache"][(device, dtype)] = cached
     return cached
 
@@ -523,9 +536,11 @@ def _make_attention_hook(original_attention, container_class):
                                       transformer_options=transformer_options, **kwargs)
 
         index = _index_tensors(state, qt.device, qt.dtype)
+        vt_owned = False
         if index["global"] is not None:
             positions, mults = index["global"]
             vt = vt.clone()
+            vt_owned = True
             vt[..., positions, :] *= mults
 
         chunks = state["chunks"]
@@ -534,13 +549,13 @@ def _make_attention_hook(original_attention, container_class):
             return run(qt, vt)
 
         timed = index["timed"]
-        if timed.numel() == 0:
+        if timed is None or timed.numel() == 0:
             return run(qt, vt)
 
         pristine = vt[..., timed, :].clone()
+        vt_c = vt if vt_owned else vt.clone()
         outs = []
         for a, b, active in chunks:
-            vt_c = vt.clone()
             vt_c[..., timed, :] = pristine
             for group in active:
                 positions, mults = index["groups"][group]
@@ -670,11 +685,20 @@ def diffusion_model_wrapper(executor, x, timestep, context, transformer_options=
         "cache": {},
     }
 
-    blocks = _block_indices(cfg, len(dm.blocks))
-    _log("NegPiP: %d always-on and %d row-restricted token(s) of %d "
-         "(%d appended), %d/%d blocks.",
-         len(glob[0]), len(state["timed_positions"]), int(context.shape[1]),
-         int(appended or 0), len(list(blocks)), len(dm.blocks))
+    blocks = list(_block_indices(cfg, len(dm.blocks)))
+    log_key = (
+        len(glob[0]),
+        len(state["timed_positions"]),
+        int(context.shape[1]),
+        int(appended or 0),
+        len(blocks),
+        len(dm.blocks),
+    )
+    if _LOG_STATE.get("summary") != log_key:
+        _LOG_STATE["summary"] = log_key
+        _log("NegPiP: %d always-on and %d row-restricted token(s) of %d "
+             "(%d appended), %d/%d blocks.",
+             *log_key)
 
     minimax_model = _minimax_module()
     original_attention = minimax_model.optimized_attention
@@ -690,6 +714,8 @@ def diffusion_model_wrapper(executor, x, timestep, context, transformer_options=
     finally:
         _restore_modules(installed)
         minimax_model.optimized_attention = original_attention
+        with _pause_malloc_graph():
+            state["cache"].clear()
 
 
 def calc_cond_batch_wrapper(executor, model, conds, x_in, timestep, model_options):

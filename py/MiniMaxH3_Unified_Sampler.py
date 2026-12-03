@@ -32,7 +32,6 @@ from comfy_extras.nodes_minimax_h3 import (
 
 from comfy_extras.nodes_audio import vae_decode_audio
 
-from ._cache_fingerprint import stable_fingerprint
 from ._minimaxh3_preview import _PreviewFixGuider, _PREVIEW_STATE, apply_h3_preview_override, kickoff_taeh3_download, wipe_all_caches
 from .H3_Fun_ControlNet import apply_fun_control
 from . import MiniMaxUSOpt
@@ -209,6 +208,8 @@ def _derope_video_component(samples):
 
 def _derope_value_profile(v, order):
     """Per-token |Δ^order| of the latent VALUES, averaged over c/h/w."""
+    if v.shape[2] <= order:
+        return np.zeros(v.shape[2], dtype=np.float64)
     j = np.abs(np.diff(v, n=order, axis=2)).mean(axis=(0, 1, 3, 4))
     lead = order // 2
     return np.pad(j, (lead, v.shape[2] - len(j) - lead), mode="edge")
@@ -223,6 +224,8 @@ def _derope_trajectory_profile(v, order=3):
     centroid TRAJECTORY measures how abruptly the motion changes instead, which
     is what the method actually cares about, and separates jerk from velocity
     where the value domain does not."""
+    if v.shape[2] <= order:
+        return np.zeros(v.shape[2], dtype=np.float64)
     e = np.abs(v).mean(axis=(0, 1))                # (T, h, w) energy per token
     e = e - e.min(axis=(1, 2), keepdims=True)
     tot = e.sum(axis=(1, 2)) + 1e-8
@@ -274,9 +277,11 @@ def _derope_jerk_profile(z, mode=DEROPE_PROFILE_DEFAULT):
     else:
         prof = _derope_value_profile(v, 3)
     for ph in range(5):
-        m = prof[ph::5].mean()
-        if m > 0:
-            prof[ph::5] /= m
+        sl = prof[ph::5]
+        if sl.size > 0:
+            m = sl.mean()
+            if m > 0:
+                sl /= m
     return prof  # (t_lat,)
 
 
@@ -362,15 +367,28 @@ def _derope_expand_hold_map_to_end(holds):
     return out
 
 
-def _derope_smear(images, holds):
-    """Duplicate frames by the hold map onto the dilated clock, tail-pad
-    snapped to the 17k+5 grid. Returns (smeared_frames, holds_used)."""
+def _derope_smear(images, holds, protect_tail=0):
+    """Duplicate frames by the hold map onto the dilated clock, snapping total
+    frames up to the 17k+5 grid without freezing the last frame or undoing
+    protect_tail. Returns (smeared_frames, holds_used)."""
     n = images.shape[0]
     holds = [int(h) for h in holds]
     if len(holds) != n:
         raise ValueError(f"hold map covers {len(holds)} frames, batch has {n}")
     holds = list(holds)
-    holds[-1] += _derope_legal_ceil(sum(holds)) - sum(holds)
+    pad = _derope_legal_ceil(sum(holds)) - sum(holds)
+    if pad > 0:
+        limit = max(0, n - max(0, int(protect_tail)))
+        targets = [i for i in range(limit) if holds[i] > 1]
+        if not targets:
+            targets = list(range(limit)) if limit > 0 else list(range(n))
+        m = len(targets)
+        q, rem = divmod(pad, m)
+        if q:
+            for i in targets:
+                holds[i] += q
+        for i in targets[m - rem:]:
+            holds[i] += 1
     idx = torch.tensor([i for i, h in enumerate(holds) for _ in range(h)])
     return images[idx].detach().cpu(), holds
 
@@ -383,12 +401,22 @@ def _derope_smear_control(model, length, holds):
     hold map. Keeping the original timing would pull the re-render back toward
     the un-dilated clock and fight the repair. Inputs are fitted to the pass-1
     frame count first (repeat last / truncate), matching the native patch's own
-    fit. Returns the number of control patches re-timed.
+    fit. Returns ``(count, restore_fn)`` so upstream cached Fun ControlNet
+    patches are restored to their original inputs after pass 2 finishes.
     """
     patches = getattr(model, "_crt_h3_fun_control_patches", None)
     if not patches:
-        return 0
+        return 0, (lambda: None)
+    snapshots = []
     for patch in patches:
+        snapshots.append((
+            patch,
+            getattr(patch, "control_video", None),
+            getattr(patch, "source_video", None),
+            getattr(patch, "mask", None),
+            getattr(patch, "control_latent", None),
+            getattr(patch, "control_latent_shape", None),
+        ))
         updates = {}
         for attr in ("control_video", "source_video"):
             tensor = getattr(patch, attr, None)
@@ -403,7 +431,16 @@ def _derope_smear_control(model, length, holds):
             setattr(patch, attr, value)
         patch.control_latent = None
         patch.control_latent_shape = None
-    return len(patches)
+
+    def restore():
+        for patch, cv, sv, msk, cl, cls_shape in snapshots:
+            patch.control_video = cv
+            patch.source_video = sv
+            patch.mask = msk
+            patch.control_latent = cl
+            patch.control_latent_shape = cls_shape
+
+    return len(patches), restore
 
 
 def _derope_recover(images, holds):
@@ -452,6 +489,31 @@ def _derope_audio_runs(holds):
     return [(r, c) for r, c in runs]
 
 
+def _derope_phase_vocoder_stretch(seg, rate, out_len, torchaudio, n_fft=2048, hop=512):
+    """Pitch-preserving time stretch with STFT size clamped for short runs."""
+    if out_len <= 0:
+        return seg[:, :0]
+    seg_len = int(seg.shape[1])
+    if seg_len < 64:
+        return torch.nn.functional.interpolate(
+            seg.unsqueeze(0), size=out_len, mode="linear", align_corners=False
+        ).squeeze(0)
+    seg_n_fft = n_fft
+    seg_hop = hop
+    if seg_len < seg_n_fft:
+        seg_n_fft = 1 << max(6, seg_len.bit_length() - 1)
+        seg_hop = max(1, seg_n_fft // 4)
+    window = torch.hann_window(seg_n_fft, dtype=seg.dtype, device=seg.device)
+    phase_adv = torch.linspace(
+        0, math.pi * seg_hop, seg_n_fft // 2 + 1, dtype=seg.dtype, device=seg.device
+    )[..., None]
+    spec = torch.stft(seg, seg_n_fft, seg_hop, window=window, return_complex=True)
+    spec = torchaudio.functional.phase_vocoder(
+        spec, _derope_vocoder_rate_for(spec, rate, seg_hop, out_len), phase_adv
+    )
+    return torch.istft(spec, seg_n_fft, seg_hop, window=window, length=out_len)
+
+
 def _derope_audio_smear(audio, holds, fps=24):
     """Stretch a world-clock track onto the dilated clock (pitch preserved)."""
     torchaudio = _derope_torchaudio()
@@ -462,9 +524,6 @@ def _derope_audio_smear(audio, holds, fps=24):
     b, c, n = wav.shape
     x = wav.reshape(b * c, n)
     runs = _derope_audio_runs(holds)
-    n_fft, hop = 2048, 512
-    window = torch.hann_window(n_fft)
-    phase_adv = torch.linspace(0, math.pi * hop, n_fft // 2 + 1)[..., None]
     spf = sr / float(fps)
     xfade = max(1, int(round(0.005 * sr)))
     segs, joins, cursor = [], [], 0.0
@@ -482,11 +541,7 @@ def _derope_audio_smear(audio, holds, fps=24):
             joins.append(0)
             continue
         if h > 1:
-            spec = torch.stft(seg, n_fft, hop, window=window, return_complex=True)
-            spec = torchaudio.functional.phase_vocoder(
-                spec, _derope_vocoder_rate_for(spec, 1.0 / float(h), hop, f + tgt),
-                phase_adv)
-            seg = torch.istft(spec, n_fft, hop, window=window, length=f + tgt)
+            seg = _derope_phase_vocoder_stretch(seg, 1.0 / float(h), f + tgt, torchaudio)
         if seg.shape[1] < f + tgt:
             seg = torch.nn.functional.pad(seg, (0, f + tgt - seg.shape[1]))
         segs.append(seg[:, :f + tgt])
@@ -515,9 +570,6 @@ def _derope_audio_recover(audio, holds, fps=24, reference=None, reference_mix=1.
     b, c, n = wav.shape
     x = wav.reshape(b * c, n)
     runs = _derope_audio_runs(holds)
-    n_fft, hop = 2048, 512
-    window = torch.hann_window(n_fft)
-    phase_adv = torch.linspace(0, math.pi * hop, n_fft // 2 + 1)[..., None]
     spf = sr / float(fps)
     xfade = max(1, int(round(0.005 * sr)))
     segs, joins, cursor = [], [], 0.0
@@ -535,11 +587,7 @@ def _derope_audio_recover(audio, holds, fps=24, reference=None, reference_mix=1.
             joins.append(0)
             continue
         if h > 1:
-            spec = torch.stft(seg, n_fft, hop, window=window, return_complex=True)
-            spec = torchaudio.functional.phase_vocoder(
-                spec, _derope_vocoder_rate_for(spec, float(h), hop, f + tgt),
-                phase_adv)
-            seg = torch.istft(spec, n_fft, hop, window=window, length=f + tgt)
+            seg = _derope_phase_vocoder_stretch(seg, float(h), f + tgt, torchaudio)
         if seg.shape[1] < f + tgt:
             seg = torch.nn.functional.pad(seg, (0, f + tgt - seg.shape[1]))
         segs.append(seg[:, :f + tgt])
@@ -604,9 +652,15 @@ def _derope_nested_av_latent(video_latent, audio_latent, length, audio_strength=
         audio = a.contiguous()
     out = {"samples": comfy.nested_tensor.NestedTensor((video_latent, audio))}
     if audio_latent is not None and audio_strength < 1.0:
-        vid_mask = torch.ones(1, 1, t_lat, video_latent.shape[3],
-                              video_latent.shape[4]).to(video_latent.device)
-        aud_mask = torch.full((1, 32, 2, audio_t), float(audio_strength))
+        b = video_latent.shape[0]
+        vid_mask = torch.ones(
+            b, 1, t_lat, video_latent.shape[3], video_latent.shape[4],
+            device=video_latent.device, dtype=video_latent.dtype,
+        )
+        aud_mask = torch.full(
+            (b, 32, 2, audio_t), float(audio_strength),
+            device=video_latent.device, dtype=video_latent.dtype,
+        )
         out["noise_mask"] = comfy.nested_tensor.NestedTensor((vid_mask, aud_mask))
     return out
 
@@ -623,10 +677,10 @@ class CRT_MiniMaxH3USModelsPipe:
                 "clip": ("CLIP", {"tooltip": "Qwen3-VL MiniMax text/image encoder."}),
             },
             "optional": {
-                "fl2va_model": ("MODEL", {"lazy": True, "tooltip": "FL2VA diffusion model. Used by T2V and FL2VA modes; loaded only when those modes run."}),
-                "fl2va_turbo_model": ("MODEL", {"lazy": True, "tooltip": "FL2VA base merged with the FL2VA Turbo LoRA. Loaded only when Turbo is enabled in an FL2VA-family mode."}),
-                "ref2va_model": ("MODEL", {"lazy": True, "tooltip": "REF2VA diffusion model. Used by the REF2VA mode; loaded only when REF2VA runs."}),
-                "ref2va_turbo_model": ("MODEL", {"lazy": True, "tooltip": "REF2VA base merged with the REF2VA Turbo LoRA. Loaded only when Turbo is enabled in REF2VA."}),
+                "fl2va_model": ("MODEL", {"lazy": True, "tooltip": "FL2VA diffusion model. Used by T2V and I2V modes."}),
+                "fl2va_turbo_model": ("MODEL", {"lazy": True, "tooltip": "FL2VA base merged with the FL2VA Turbo LoRA. Used when Turbo is enabled in T2V or I2V."}),
+                "ref2va_model": ("MODEL", {"lazy": True, "tooltip": "REF2VA diffusion model. Used by R2V mode."}),
+                "ref2va_turbo_model": ("MODEL", {"lazy": True, "tooltip": "REF2VA base merged with the REF2VA Turbo LoRA. Used when Turbo is enabled in R2V."}),
             },
             "hidden": {
                 "minimax_h3_us_prompt": "DYNPROMPT",
@@ -638,7 +692,7 @@ class CRT_MiniMaxH3USModelsPipe:
     RETURN_NAMES = ("models_pipe",)
     FUNCTION = "build_pipe"
     CATEGORY = "CRT/MiniMaxH3"
-    DESCRIPTION = "Bundles the MiniMax H3 model variants, video/audio VAEs, and CLIP. Reads workflow mode and Turbo state from the connected Unified Sampler(s) and lazy-loads - or downloads - only the variant the current run actually uses."
+    DESCRIPTION = "Bundles the MiniMax H3 model variants, video/audio VAEs, and CLIP for the Unified Sampler. Evaluates all connected model sockets so switching mode or Turbo in the sampler never hits a stale cached pipe."
 
     @classmethod
     def _iter_prompt_nodes(cls, prompt):
@@ -775,16 +829,11 @@ class CRT_MiniMaxH3USModelsPipe:
             "ref2va_turbo_model": ref2va_turbo_model,
         }
         needed = cls._required_model_keys(minimax_h3_us_prompt, minimax_h3_us_unique)
-        # Request EVERY connected loader, not just the active variant: the pipe
-        # must carry all four models so mode/turbo switches never see a stale
-        # None baked into an unevaluated socket.
+        # Request EVERY connected loader, not just the active variant: ComfyUI's
+        # IS_CHANGED runs without DYNPROMPT or linked outputs, so caching a pipe
+        # with None in unevaluated sockets would starve mode/turbo switches.
         connected = cls._connected_model_keys(minimax_h3_us_prompt, minimax_h3_us_unique)
         needed = needed | connected
-        sampler_ids = [
-            nid
-            for nid, node in cls._iter_prompt_nodes(minimax_h3_us_prompt)
-            if isinstance(node, dict) and node.get("class_type") == cls.SAMPLER_CLASS
-        ]
         if not needed:
             # No sampler matched this pipe's uid (common when the pipe lives
             # inside a subgraph and the sampler is outside, or vice versa).
@@ -793,7 +842,7 @@ class CRT_MiniMaxH3USModelsPipe:
             # crashing with "no model connected".
             print(
                 "[CRT MiniMaxH3] Models Pipe: no exact Unified Sampler match; "
-                f"evaluating all connected loaders for fallback."
+                "evaluating all connected loaders for fallback."
             )
             needed = {k for k, v in available.items() if v is None}
             # If nothing is connected yet, still request all 4 to surface a
@@ -803,25 +852,12 @@ class CRT_MiniMaxH3USModelsPipe:
         return sorted(key for key in needed if available[key] is None)
 
     @classmethod
-    def IS_CHANGED(cls, minimax_h3_us_prompt=None, minimax_h3_us_unique=None, **kwargs):
-        # Bust the cache when the sampler's required variant changes OR when
-        # the evaluation state of any of the four model inputs changes (a
-        # newly-connected loader must never keep serving a stale pipe that
-        # baked None into that socket).
-        try:
-            needed = cls._required_model_keys(minimax_h3_us_prompt, minimax_h3_us_unique)
-            presence = tuple(
-                kwargs.get(k) is not None
-                for k in ("fl2va_model", "fl2va_turbo_model", "ref2va_model", "ref2va_turbo_model")
-            )
-            return (
-                hash(frozenset(needed))
-                ^ hash(presence)
-                ^ hash(str(minimax_h3_us_unique))
-                ^ hash(cls._PIPE_CACHE_VERSION)
-            )
-        except Exception:
-            return float("nan")
+    def IS_CHANGED(cls, minimax_h3_us_unique=None, **_kwargs):
+        # ComfyUI calls IS_CHANGED with execution_list=None and dynprompt=None,
+        # so linked model inputs and DYNPROMPT are not available here; ComfyUI's
+        # own cache key already tracks connected links and upstream changes.
+        # Returning the cache version tag lets schema bumps invalidate once.
+        return f"{cls._PIPE_CACHE_VERSION}|{minimax_h3_us_unique}"
 
     def build_pipe(
         self,
@@ -953,23 +989,11 @@ class CRT_MiniMaxH3USModelsPipeCNET(CRT_MiniMaxH3USModelsPipe):
         return inputs
 
     @classmethod
-    def IS_CHANGED(cls, minimax_h3_us_prompt=None, minimax_h3_us_unique=None, **kwargs):
-        try:
-            base = super().IS_CHANGED(
-                minimax_h3_us_prompt=minimax_h3_us_prompt,
-                minimax_h3_us_unique=minimax_h3_us_unique, **kwargs)
-            extra = stable_fingerprint(
-                kwargs.get("control_video"), kwargs.get("control_net"),
-                kwargs.get("mask"), kwargs.get("source_video"),
-                kwargs.get("apply_to"), kwargs.get("strength"),
-                kwargs.get("start_percent"), kwargs.get("end_percent"),
-                kwargs.get("megapixels"))
-            return f"{base}|{extra}"
-        except Exception:
-            return float("nan")
+    def IS_CHANGED(cls, minimax_h3_us_unique=None, **_kwargs):
+        return f"{cls._PIPE_CACHE_VERSION}|{minimax_h3_us_unique}"
 
-    def build_pipe(self, vae, audio_vae, clip, apply_to="All", strength=1.0,
-                   start_percent=0.0, end_percent=1.0, megapixels=0.5,
+    def build_pipe(self, vae, audio_vae, clip, apply_to="All", strength=1.2,
+                   start_percent=0.0, end_percent=0.5, megapixels=0.5,
                    fl2va_model=None, fl2va_turbo_model=None, ref2va_model=None,
                    ref2va_turbo_model=None, control_net=None, control_video=None,
                    mask=None, source_video=None, **_hidden):
@@ -1198,55 +1222,92 @@ def _h3_prompt_weight_pattern():
     global _PROMPT_WEIGHT_PATTERN
     if _PROMPT_WEIGHT_PATTERN is None:
         import re
-        _PROMPT_WEIGHT_PATTERN = re.compile(r"\(([^():]+):(-?\d*\.?\d+)\)")
+        _PROMPT_WEIGHT_PATTERN = re.compile(r"(?<!\\)\(([^():]+):\s*(-?\d*\.?\d+)(?:\s*@[^)]*)?\)")
     return _PROMPT_WEIGHT_PATTERN
 
 
 def _h3_token_ids(clip, text):
+    if not text:
+        return []
     tok = clip.tokenize(text)
     key = next(iter(tok))
     return [t[0] for t in tok[key][0]]
 
 
-def _h3_find_subsequence(seq, sub):
+def _h3_lcp_len(a, b):
+    n = min(len(a), len(b))
+    i = 0
+    while i < n and a[i] == b[i]:
+        i += 1
+    return i
+
+
+def _h3_find_subsequence(seq, sub, start=0):
     n = len(sub)
     out = []
     if n == 0:
         return out
-    for i in range(len(seq) - n + 1):
+    for i in range(max(0, start), len(seq) - n + 1):
         if seq[i:i + n] == sub:
             out.append(i)
     return out
 
 
 def _h3_parse_prompt_weights(clip, prompt, log):
-    """Return (weight_pairs, cleaned_prompt). pairs = (pos, v_factor, k_bias)."""
+    """Return (weight_entries, cleaned_prompt).
+
+    Each entry is ``(prompt_pos, tail_offset, v_factor, k_bias)`` where
+    ``tail_offset = prompt_len - prompt_pos`` lets the DiT attention locate the
+    exact prompt tokens even when I2V/R2V prepends vision blocks before text.
+    """
     pattern = _h3_prompt_weight_pattern()
-    terms = [(m.group(1).strip(), float(m.group(2))) for m in pattern.finditer(prompt)]
-    if not terms:
+    matches = list(pattern.finditer(prompt))
+    if not matches:
         return [], prompt
-    clean = pattern.sub(lambda m: m.group(1), prompt)
+
+    clean_parts = []
+    spans = []
+    cursor = 0
+    clean_len = 0
+    for m in matches:
+        before = prompt[cursor:m.start()]
+        clean_parts.append(before)
+        clean_len += len(before)
+        raw_phrase = m.group(1)
+        clean_parts.append(raw_phrase)
+        spans.append((clean_len, clean_len + len(raw_phrase), raw_phrase.strip(), float(m.group(2))))
+        clean_len += len(raw_phrase)
+        cursor = m.end()
+    clean_parts.append(prompt[cursor:])
+    clean = "".join(clean_parts)
+
     ids = _h3_token_ids(clip, clean)
-    pairs = []
-    for phrase, w in terms:
+    prompt_len = len(ids)
+    entries = []
+    for s0, s1, phrase, w in spans:
+        if not phrase:
+            continue
         if w > 1.0:
             v_factor, k_bias = 1.0, (w - 1.0) * 2.0   # emphasis via attention boost
         else:
-            v_factor, k_bias = 1.0 + (w - 1.0), 0.0   # de-emphasis / removal via value scaling
-        positions = []
-        for variant in (" " + phrase, phrase):  # words usually carry a leading-space token
-            sub = _h3_token_ids(clip, variant)
-            matches = _h3_find_subsequence(ids, sub)
-            if matches:
-                for mi in matches:
-                    positions.extend(mi + off for off in range(len(sub)))
-                break
+            v_factor, k_bias = w, 0.0                 # de-emphasis / removal via value scaling
+        t_start = _h3_lcp_len(ids, _h3_token_ids(clip, clean[:s0])) if s0 > 0 else 0
+        t_end = _h3_lcp_len(ids, _h3_token_ids(clip, clean[:s1]))
+        positions = list(range(t_start, t_end)) if t_end > t_start else []
+        if not positions:
+            for variant in (" " + phrase, phrase):
+                sub = _h3_token_ids(clip, variant)
+                found = _h3_find_subsequence(ids, sub, start=max(0, t_start - 1))
+                if found:
+                    mi = found[0]
+                    positions = [mi + off for off in range(len(sub))]
+                    break
         if not positions:
             log(f"Prompt weight: phrase '{phrase}' not found in prompt; skipped.", level="warn")
             continue
         for cp in positions:
-            pairs.append((cp, v_factor, k_bias))
-    return pairs, clean
+            entries.append((cp, prompt_len - cp, v_factor, k_bias))
+    return entries, clean
 
 
 class _H3WeightPatch:
@@ -1259,6 +1320,7 @@ class _H3WeightPatch:
 
 def _h3_attn_forward_weight(self, x, rope_freqs=None, transformer_options={}):
     import comfy.model_management
+    import comfy.quant_ops
     from comfy.ldm.modules.attention import (
         AttentionTensorContainer,
         attention_pytorch,
@@ -1286,18 +1348,36 @@ def _h3_attn_forward_weight(self, x, rope_freqs=None, transformer_options={}):
     else:
         q = self.q_norm(q.view(s, self.heads, self.head_dim))
         k = self.k_norm(k.view(s, self.heads, self.head_dim))
-    v = v.clone()
+
     weights = transformer_options.get("minimax_h3_token_weights")
-    if weights:
-        for pos, v_factor, _ in weights:
-            if v_factor != 1.0 and pos < s:
-                v[pos] = v[pos] * v_factor
     bias = None
-    if weights and any(kb != 0.0 for _, _, kb in weights):
-        bias = q.new_zeros(1, s)
-        for pos, _, kb in weights:
-            if kb != 0.0 and pos < s:
-                bias[:, pos] = kb
+    if weights:
+        layout = transformer_options.get("minimax_h3_layout")
+        text_len = (
+            int(layout.segments[0][1])
+            if (layout is not None and getattr(layout, "segments", None) and layout.segments[0][2] == "text")
+            else None
+        )
+        resolved = []
+        for entry in weights:
+            if len(entry) == 4:
+                cp, tail_offset, v_factor, kb = entry
+                pos = (text_len - tail_offset) if text_len is not None else cp
+            else:
+                pos, v_factor, kb = entry
+            if 0 <= pos < s:
+                resolved.append((pos, v_factor, kb))
+        if any(vf != 1.0 for _, vf, _ in resolved):
+            v = v.clone()
+            for pos, v_factor, _ in resolved:
+                if v_factor != 1.0:
+                    v[pos] = v[pos] * v_factor
+        if any(kb != 0.0 for _, _, kb in resolved):
+            bias = q.new_zeros(1, s)
+            for pos, _, kb in resolved:
+                if kb != 0.0:
+                    bias[:, pos] = kb
+
     q = AttentionTensorContainer(q.transpose(0, 1).unsqueeze(0))
     k = AttentionTensorContainer(k.transpose(0, 1).unsqueeze(0))
     v = AttentionTensorContainer(v.transpose(0, 1).unsqueeze(0))
@@ -1306,7 +1386,11 @@ def _h3_attn_forward_weight(self, x, rope_freqs=None, transformer_options={}):
         # only forwards its own mask conventions
         out = attention_pytorch(q, k, v, self.heads, mask=bias, skip_reshape=True)
     else:
-        out = optimized_attention(q, k, v, self.heads, mask=None, skip_reshape=True, transformer_options=transformer_options)
+        out = optimized_attention(
+            q, k, v, self.heads,
+            preferred_attention=getattr(self, "comfy_attention", None),
+            mask=None, skip_reshape=True, transformer_options=transformer_options,
+        )
     return self.out_proj(out.squeeze(0))
 
 
@@ -1419,78 +1503,6 @@ class CRT_MiniMaxH3UnifiedSampler:
         return True
 
     @classmethod
-    def IS_CHANGED(
-        cls,
-        models_pipe,
-        config_pipe,
-        workflow_mode,
-        steps,
-        steps_turbo,
-        turbo,
-        enable_sol_attn,
-        enable_chunk_ff,
-        enable_spectrum,
-        live_preview,
-        vae_decode_tiled,
-        unload_before_decode,
-        low_vram,
-        megapixels_target,
-        aspect_ratio,
-        fl_aspect_mode,
-        length_frames,
-        audio_frames_override,
-        video_frames_override,
-        generated_audio_gain_db,
-        enable_derope,
-        derope_preset,
-        derope_inject,
-        derope_audio,
-        derope_mode,
-        derope_profile,
-        derope_abstain,
-        derope_protect_tail,
-        enable_derope_adapter,
-        enable_negpip,
-        shift_video,
-        shift_audio,
-        **_other_inputs,
-    ):
-        return stable_fingerprint(
-            models_pipe,
-            config_pipe,
-            workflow_mode,
-            int(steps),
-            int(steps_turbo),
-            bool(turbo),
-            bool(enable_sol_attn),
-            bool(enable_chunk_ff),
-            bool(enable_spectrum),
-            bool(live_preview),
-            bool(vae_decode_tiled),
-            bool(unload_before_decode),
-            bool(low_vram),
-            float(megapixels_target),
-            str(aspect_ratio),
-            str(fl_aspect_mode),
-            int(length_frames),
-            bool(audio_frames_override),
-            bool(video_frames_override),
-            float(generated_audio_gain_db),
-            bool(enable_derope),
-            str(derope_preset),
-            float(derope_inject),
-            str(derope_audio),
-            str(derope_mode),
-            str(derope_profile),
-            float(derope_abstain),
-            int(derope_protect_tail),
-            bool(enable_derope_adapter),
-            bool(enable_negpip),
-            float(shift_video),
-            float(shift_audio),
-        )
-
-    @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
@@ -1600,7 +1612,7 @@ class CRT_MiniMaxH3UnifiedSampler:
                 "derope_audio": (
                     list(DEROPE_AUDIO_MODES),
                     {"default": "keep pass-1 audio (safe default)", "advanced": True,
-                     "tooltip": "Custom preset only. Safe default: pass-2's audio rows are seeded with the slowed performance (keeps mouths/foley on the dilated clock) but the OUTPUT keeps pass-1's track. 'pass-2 foley (seeded)' returns the regenerated performance instead (leaner, quality varies). 'pass-2 invents audio' does not seed the rows."},
+                     "tooltip": "Custom preset only. Safe default: pass-2's audio rows are seeded with the slowed performance (keeps mouths/foley on the dilated clock) but the OUTPUT keeps pass-1's track. 'pass-2 foley (seeded)' returns the regenerated performance instead (leaner, quality varies). 'pass-2 invents audio' does not seed the rows and returns pass-2's recovered audio."},
                 ),
                 "derope_mode": (
                     list(DEROPE_MODES),
@@ -1686,10 +1698,13 @@ class CRT_MiniMaxH3UnifiedSampler:
             "seed": int(pipe.get("seed", 0)),
             "first_frame": pipe.get("first_frame", None),
             "last_frame": pipe.get("last_frame", None),
-            "ref_images": pipe.get("ref_images", {}) or {},
-            "ref_videos": pipe.get("ref_videos", {}) or {},
-            "ref_video_audios": pipe.get("ref_video_audios", {}) or {},
-            "ref_audios": pipe.get("ref_audios", {}) or {},
+            "ref_images": dict(pipe.get("ref_images", {}) or {}),
+            "ref_videos": dict(pipe.get("ref_videos", {}) or {}),
+            "ref_video_audios": {
+                k: (dict(v) if isinstance(v, dict) else v)
+                for k, v in (pipe.get("ref_video_audios", {}) or {}).items()
+            },
+            "ref_audios": dict(pipe.get("ref_audios", {}) or {}),
             "override_frames": pipe.get("override_frames", None),
             "override_megapixels": pipe.get("override_megapixels", None),
         }
@@ -1699,16 +1714,20 @@ class CRT_MiniMaxH3UnifiedSampler:
         try:
             if clip is None:
                 return
-            target = mm.unet_offload_device()
-            for obj in (
-                getattr(clip, "cond_stage_model", None),
-                getattr(getattr(clip, "patcher", None), "model", None),
-            ):
-                if obj is not None and hasattr(obj, "to"):
-                    try:
-                        obj.to(target)
-                    except Exception:
-                        pass
+            patcher = getattr(clip, "patcher", None)
+            if patcher is not None and hasattr(mm, "unload_model_and_clones"):
+                mm.unload_model_and_clones(patcher)
+            else:
+                target = mm.unet_offload_device()
+                for obj in (
+                    getattr(clip, "cond_stage_model", None),
+                    getattr(patcher, "model", None),
+                ):
+                    if obj is not None and hasattr(obj, "to"):
+                        try:
+                            obj.to(target)
+                        except Exception:
+                            pass
             gc.collect()
             mm.soft_empty_cache()
         except Exception as e:
@@ -1719,10 +1738,14 @@ class CRT_MiniMaxH3UnifiedSampler:
         try:
             if vae is None:
                 return
-            target = mm.unet_offload_device()
-            obj = getattr(vae, "first_stage_model", None) or getattr(vae, "model", None)
-            if obj is not None and hasattr(obj, "to"):
-                obj.to(target)
+            patcher = getattr(vae, "patcher", None)
+            if patcher is not None and hasattr(mm, "unload_model_and_clones"):
+                mm.unload_model_and_clones(patcher)
+            else:
+                target = mm.unet_offload_device()
+                obj = getattr(vae, "first_stage_model", None) or getattr(vae, "model", None)
+                if obj is not None and hasattr(obj, "to"):
+                    obj.to(target)
             gc.collect()
             mm.soft_empty_cache()
         except Exception as e:
@@ -1732,6 +1755,10 @@ class CRT_MiniMaxH3UnifiedSampler:
     def _reload_vae(vae):
         try:
             if vae is None:
+                return
+            patcher = getattr(vae, "patcher", None)
+            if patcher is not None and hasattr(mm, "load_models_gpu"):
+                mm.load_models_gpu([patcher])
                 return
             device = mm.get_torch_device()
             obj = getattr(vae, "first_stage_model", None) or getattr(vae, "model", None)
@@ -2081,24 +2108,33 @@ class CRT_MiniMaxH3UnifiedSampler:
             # AIToolkit ref-video treatment (always on): snap the ref's own
             # duration DOWN to 17n+5 and trim the paired audio to the same
             # real-time window. Matches ai-toolkit's minimax_h3_ref2va recipe.
+            # Operate on local copies so upstream config_pipe / AUDIO dicts are
+            # never mutated in-place.
             def _snap_down(n):
                 return ((max(5, int(n)) - 5) // 17) * 17 + 5
 
-            for k in list((config.get("ref_videos") or {}).keys()):
-                vid = config["ref_videos"][k]
+            ref_videos_trimmed = dict(config.get("ref_videos") or {})
+            ref_video_audios_trimmed = {
+                k: (dict(v) if isinstance(v, dict) else v)
+                for k, v in (config.get("ref_video_audios") or {}).items()
+            }
+            for k in list(ref_videos_trimmed.keys()):
+                vid = ref_videos_trimmed[k]
                 if vid is not None and hasattr(vid, "shape"):
                     try:
                         total = int(vid.shape[0])
                         n = _snap_down(total)
                         if n < total:
-                            config["ref_videos"][k] = vid[:n]
+                            ref_videos_trimmed[k] = vid[:n]
                             audio_key = k.replace("ref_video_", "ref_video_audio_")
-                            if audio_key in (config.get("ref_video_audios") or {}):
-                                aud = config["ref_video_audios"][audio_key]
+                            if audio_key in ref_video_audios_trimmed:
+                                aud = ref_video_audios_trimmed[audio_key]
                                 if isinstance(aud, dict) and aud.get("waveform") is not None:
                                     sr = int(aud.get("sample_rate", 44100))
                                     keep = int(round(n / 24 * sr))
-                                    aud["waveform"] = aud["waveform"][..., :keep]
+                                    new_aud = dict(aud)
+                                    new_aud["waveform"] = aud["waveform"][..., :keep]
+                                    ref_video_audios_trimmed[audio_key] = new_aud
                     except Exception:
                         pass
             # Resize REF2VA visuals to the sampler megapixel area (width x height),
@@ -2122,7 +2158,7 @@ class CRT_MiniMaxH3UnifiedSampler:
                 except Exception:
                     ref_images_resized[k] = img
             ref_videos_resized = {}
-            for k, vid in (config["ref_videos"] or {}).items():
+            for k, vid in ref_videos_trimmed.items():
                 try:
                     ref_videos_resized[k] = _resize_ref_to_target(vid) if vid is not None else vid
                 except Exception:
@@ -2148,11 +2184,9 @@ class CRT_MiniMaxH3UnifiedSampler:
             if ref_digests:
                 cls._log("Ref content: " + " | ".join(ref_digests), level="ok")
 
-            # Patch adapt_canvas for this call so ref videos also respect the
-            # target MP area instead of the fixed 768 short edge. The native
-            # ref-video path resizes with crop="disabled" (stretch) when the
-            # aspect differs, so pre-cover-crop the frames to the patched
-            # canvas aspect and hand the native node an exact-aspect input.
+            # Patch adapt_canvas for this call so MiniMaxH3ReferenceToVideo
+            # keeps our pre-resized target MP canvas instead of forcing the
+            # fixed 768 short edge (and never stretches).
             import comfy_extras.nodes_minimax_h3 as _h3_nodes
             _orig_adapt = _h3_nodes.adapt_canvas
             def _patched_adapt(vw, vh):
@@ -2164,19 +2198,6 @@ class CRT_MiniMaxH3UnifiedSampler:
                 ch = max(32, int(round(ch / 32) * 32))
                 return int(cw), int(ch)
             _h3_nodes.adapt_canvas = _patched_adapt
-            # Pre-cover-crop each ref video to its patched canvas so the
-            # native resize never stretches (crop="disabled" on exact aspect
-            # is a no-op).
-            for k in list(ref_videos_resized.keys()):
-                vid = ref_videos_resized[k]
-                if vid is None or not hasattr(vid, "shape"):
-                    continue
-                try:
-                    cw, ch = _patched_adapt(int(vid.shape[2]), int(vid.shape[1]))
-                    if (int(vid.shape[2]), int(vid.shape[1])) != (cw, ch):
-                        ref_videos_resized[k] = cls._resize_crop_cover(vid, cw, ch)
-                except Exception:
-                    pass
             try:
                 outputs = cls._result_tuple(
                     MiniMaxH3ReferenceToVideo.execute(
@@ -2190,7 +2211,7 @@ class CRT_MiniMaxH3UnifiedSampler:
                         ref_image_size="match",
                         ref_images=ref_images_resized,
                         ref_videos=ref_videos_resized,
-                        ref_video_audios=config["ref_video_audios"],
+                        ref_video_audios=ref_video_audios_trimmed,
                         ref_audios=config["ref_audios"],
                     )
                 )
@@ -2271,13 +2292,13 @@ class CRT_MiniMaxH3UnifiedSampler:
         mode = str(workflow_mode)
         if mode not in WORKFLOW_MODES:
             raise ValueError(f"Unknown workflow_mode: {mode}")
-        total_steps = 6
 
-        kickoff_taeh3_download()
+        live_preview = bool(live_preview)
+        if live_preview:
+            kickoff_taeh3_download()
         wipe_all_caches()
 
         self._log(f"Starting mode: {mode}")
-        live_preview = bool(live_preview)
         previous_preview_method = latent_preview.args.preview_method
         try:
             # Core binary previews render as a still-per-step in the modern
@@ -2424,12 +2445,6 @@ class CRT_MiniMaxH3UnifiedSampler:
                 level="warn",
             )
             base_model = models["turbo_model"]
-        elif base_model is None and use_turbo and models["turbo_model"] is None and models["base_model"] is not None:
-            self._log(
-                "Turbo is ON but the Turbo model is not connected; falling back to the base model.",
-                level="warn",
-            )
-            base_model = models["base_model"]
         if base_model is None:
             raise ValueError(
                 f"Selected model variant for {mode} is not connected (turbo={bool(turbo)}). "
@@ -2484,6 +2499,12 @@ class CRT_MiniMaxH3UnifiedSampler:
                 model.model_options["transformer_options"] = to
                 dm = model.get_model_object("diffusion_model")
                 patch = _H3WeightPatch()
+                if enable_sol_attn:
+                    self._log(
+                        "Fallback prompt weighting replaces block attention and disables Sol Attention "
+                        "(enable NegPiP to combine prompt weights with Sol Attention).",
+                        level="warn",
+                    )
                 for idx, block in enumerate(dm.blocks):
                     model.add_object_patch(
                         f"diffusion_model.blocks.{idx}.attn.forward",
@@ -2537,9 +2558,9 @@ class CRT_MiniMaxH3UnifiedSampler:
             self._log(f"US Config Frames override -> {length_frames} frames.", level="ok")
         elif mode == MODE_REF2VA and bool(video_frames_override) and config["ref_videos"]:
             longest_video = max(int(v.shape[0]) for v in config["ref_videos"].values())
-            length_frames = max(5, longest_video)
+            length_frames = max(5, ((max(5, longest_video) - 5) // 17) * 17 + 5)
             self._log(
-                f"Video Length Override: longest Ref Video -> {length_frames} frames.",
+                f"Video Length Override: longest Ref Video ({longest_video}f) -> {length_frames} frames.",
                 level="ok")
         elif mode == MODE_REF2VA and bool(audio_frames_override) and config["ref_audios"]:
             longest_audio_frames = 0
@@ -2562,14 +2583,18 @@ class CRT_MiniMaxH3UnifiedSampler:
                     "No Ref Audio length found; falling back to the Unified Sampler "
                     f"Duration ({length_frames} frames).", level="ok")
         elif mode == MODE_REF2VA and (bool(video_frames_override) or bool(audio_frames_override)):
+            missing_src = (
+                "Ref Video or Ref Audio"
+                if (bool(video_frames_override) and bool(audio_frames_override))
+                else ("Ref Video" if bool(video_frames_override) else "Ref Audio")
+            )
             self._log(
-                "No Ref Video connected; falling back to the Unified Sampler "
+                f"No {missing_src} connected; falling back to the Unified Sampler "
                 f"Duration ({length_frames} frames).", level="ok")
         else:
             self._log(
                 f"Using the Unified Sampler Duration ({length_frames} frames).", level="ok")
 
-        ref_aspect = self._resolve_ref_aspect(aspect_ratio, config)
         i2v_frames = mode == MODE_FL2VA and (
             config["first_frame"] is not None or config["last_frame"] is not None)
         if cnet is not None and cnet.get("aspect") is not None:
@@ -2604,25 +2629,6 @@ class CRT_MiniMaxH3UnifiedSampler:
                     self._log(
                         f"ControlNet canvas: {width}x{height} (aspect from control video; "
                         "tab aspect ignored)", level="ok")
-        elif ref_aspect is not None:
-            width, height = self._dims_from_aspect_round32(
-                megapixels_target, ref_aspect[0], ref_aspect[1])
-            if i2v_frames:
-                if config["first_frame"] is not None:
-                    config["first_frame"] = self._resize_crop_cover(
-                        config["first_frame"], width, height)
-                if config["last_frame"] is not None:
-                    config["last_frame"] = self._resize_crop_cover(
-                        config["last_frame"], width, height)
-                self._log(
-                    f"Canvas from {str(aspect_ratio)}: {width}x{height} "
-                    f"(aspect {ref_aspect[0]}:{ref_aspect[1]}, nearest 32); "
-                    "I2V keyframes cover-resized", level="ok")
-            else:
-                self._log(
-                    f"Canvas from {str(aspect_ratio)}: {width}x{height} "
-                    f"(aspect {ref_aspect[0]}:{ref_aspect[1]}, nearest 32)",
-                    level="ok")
         elif i2v_frames:
             width, height, config["first_frame"], config["last_frame"] = (
                 self._resolve_i2v_canvas(
@@ -2633,7 +2639,16 @@ class CRT_MiniMaxH3UnifiedSampler:
                 )
             )
         else:
-            width, height = self._dims_from_megapixels_aspect(megapixels_target, aspect_ratio)
+            ref_aspect = self._resolve_ref_aspect(aspect_ratio, config)
+            if ref_aspect is not None:
+                width, height = self._dims_from_aspect_round32(
+                    megapixels_target, ref_aspect[0], ref_aspect[1])
+                self._log(
+                    f"Canvas from {str(aspect_ratio)}: {width}x{height} "
+                    f"(aspect {ref_aspect[0]}:{ref_aspect[1]}, nearest 32)",
+                    level="ok")
+            else:
+                width, height = self._dims_from_megapixels_aspect(megapixels_target, aspect_ratio)
         length = self._length_from_frames(length_frames)
         if length > 362:
             self._log(
@@ -2706,10 +2721,15 @@ class CRT_MiniMaxH3UnifiedSampler:
 
         if enable_derope:
             # The derope cycle needs pass-1 pixels/audio to smear and the VAEs
-            # for the re-encode, so they come back now (the VAEs were offloaded
-            # before sampling only in the low_vram flow; the model stays for
-            # pass 2 and is unloaded after it, not before decode).
-            if low_vram:
+            # for the re-encode. Under low_vram or unload_before_decode, offload
+            # the DiT first so VAEs (+ optional re-anchor CLIP) don't share VRAM
+            # with the 30+ GB diffusion model, and so an early abstain leaves
+            # the DiT unloaded as requested.
+            if low_vram or unload_before_decode:
+                self._log("Unloading diffusion model before derope pass-1 decode/encode", level="ok")
+                unload_errors = self._unload_sampling_model(model)
+                if unload_errors:
+                    self._log("Derope pre-decode unload warnings: " + " | ".join(unload_errors), level="warn")
                 self._log("Reloading VAEs for derope", level="ok")
                 self._reload_vae(models["vae"])
                 self._reload_vae(models["audio_vae"])
@@ -2741,6 +2761,8 @@ class CRT_MiniMaxH3UnifiedSampler:
                 sampler_obj=sampler_obj,
                 vae_decode_tiled=vae_decode_tiled,
                 unload_before_decode=unload_before_decode,
+                low_vram=low_vram,
+                live_preview=live_preview,
                 total_steps=total_steps,
                 derope_preset=derope_preset,
                 derope_inject=derope_inject,
@@ -2813,6 +2835,8 @@ class CRT_MiniMaxH3UnifiedSampler:
         sampler_obj,
         vae_decode_tiled,
         unload_before_decode,
+        low_vram,
+        live_preview,
         total_steps,
         derope_preset,
         derope_inject,
@@ -2845,7 +2869,8 @@ class CRT_MiniMaxH3UnifiedSampler:
         self._progress(4, total_steps, "Derope: oracle + smear + encode")
         z = _derope_video_component(pass1_latent)
         prof = _derope_jerk_profile(z, derope_profile)
-        if str(derope_mode).startswith("uniform"):
+        is_uniform = str(derope_mode).startswith("uniform")
+        if is_uniform:
             holds = [DEROPE_UNIFORM_DILATION] * length
         else:
             contrast = float(prof.max() / max(float(prof.mean()), 1e-8))
@@ -2859,9 +2884,10 @@ class CRT_MiniMaxH3UnifiedSampler:
         # protect_tail runs after expand_to_end so the trailing expansion cannot
         # re-dilate the frames it was asked to keep at real time. Adaptive only:
         # uniform's whole point is that nothing is at real time.
-        if derope_protect_tail > 0 and not str(derope_mode).startswith("uniform"):
+        eff_protect_tail = int(derope_protect_tail) if (derope_protect_tail > 0 and not is_uniform) else 0
+        if eff_protect_tail > 0:
             holds = list(holds)
-            for i in range(max(0, len(holds) - int(derope_protect_tail)), len(holds)):
+            for i in range(max(0, len(holds) - eff_protect_tail), len(holds)):
                 holds[i] = 1
 
         n_held = sum(1 for h in holds if h > 1)
@@ -2870,7 +2896,7 @@ class CRT_MiniMaxH3UnifiedSampler:
                       level="warn")
             return images1, audio1
 
-        smeared, holds_used = _derope_smear(images1, holds)
+        smeared, holds_used = _derope_smear(images1, holds, protect_tail=eff_protect_tail)
         dilated = len(smeared)
         time_x = (_derope_token_count(dilated) / _derope_token_count(length)) ** DEROPE_COST_EXP
         self._log(
@@ -2880,9 +2906,11 @@ class CRT_MiniMaxH3UnifiedSampler:
 
         # Re-time any active Fun ControlNet onto the dilated clock so pass 2
         # re-renders the smeared spans with time-aligned guidance. Fails soft:
-        # on error the pass-2 control keeps its original timing.
+        # on error the pass-2 control keeps its original timing. Always restored
+        # in finally so upstream cached Fun ControlNet patches are never mutated.
+        restore_control = lambda: None
         try:
-            n_retimed = _derope_smear_control(model, length, holds_used)
+            n_retimed, restore_control = _derope_smear_control(model, length, holds_used)
         except Exception as exc:
             n_retimed = 0
             self._log(
@@ -2892,102 +2920,136 @@ class CRT_MiniMaxH3UnifiedSampler:
             self._log(f"Derope: re-timed {n_retimed} Fun ControlNet(s) to the dilated clock.",
                       level="ok")
 
-        # The Motion Adapter is trained for the de-rope task, so it goes on the
-        # pass-2 model only. Applied after the control re-timing so the original
-        # patcher (which carries the Fun ControlNet list) stays the one re-timed.
-        if derope_adapter:
-            try:
-                model = _apply_derope_adapter(model, self._log)
-            except Exception as exc:
-                self._log(f"Derope: Motion Adapter unavailable "
-                          f"({type(exc).__name__}: {exc}); pass 2 runs without it.",
-                          level="warn")
+        try:
+            # The Motion Adapter is trained for the de-rope task, so it goes on the
+            # pass-2 model only. Applied after the control re-timing so the original
+            # patcher (which carries the Fun ControlNet list) stays the one re-timed.
+            if derope_adapter:
+                try:
+                    model = _apply_derope_adapter(model, self._log)
+                except Exception as exc:
+                    self._log(f"Derope: Motion Adapter unavailable "
+                              f"({type(exc).__name__}: {exc}); pass 2 runs without it.",
+                              level="warn")
 
-        video_z = models["vae"].encode(smeared)
+            if vae_decode_tiled and hasattr(models["vae"], "encode_tiled"):
+                try:
+                    video_z = models["vae"].encode_tiled(
+                        smeared, tile_x=512, tile_y=512, overlap=64, tile_t=64, overlap_t=8
+                    )
+                except Exception as exc:
+                    self._log(
+                        f"Derope: tiled VAE encode failed ({type(exc).__name__}: {exc}); "
+                        "falling back to untiled encode.", level="warn"
+                    )
+                    video_z = models["vae"].encode(smeared)
+            else:
+                video_z = models["vae"].encode(smeared)
 
-        # Seed pass-2's audio rows with the slowed performance so mouths and
-        # foley land on the dilated clock; the OUTPUT track keeps pass-1 by
-        # default (regenerated audio quality varies).
-        audio_latent = None
-        seed_audio = audio1 is not None and str(derope_audio) != "pass-2 invents audio"
-        if seed_audio:
-            try:
-                smeared_audio = _derope_audio_smear(audio1, holds_used, fps=24)
-                audio_latent = _derope_audio_vae_encode(models["audio_vae"], smeared_audio)
-            except Exception as e:
-                seed_audio = False
-                self._log(f"Derope: audio seeding skipped ({type(e).__name__}: {e}); "
-                          "pass 2 will invent its own audio, the output keeps pass-1.",
-                          level="warn")
+            # Seed pass-2's audio rows with the slowed performance so mouths and
+            # foley land on the dilated clock; the OUTPUT track keeps pass-1 by
+            # default (regenerated audio quality varies).
+            audio_latent = None
+            seed_audio = audio1 is not None and str(derope_audio) != "pass-2 invents audio"
+            if seed_audio:
+                try:
+                    smeared_audio = _derope_audio_smear(audio1, holds_used, fps=24)
+                    audio_latent = _derope_audio_vae_encode(models["audio_vae"], smeared_audio)
+                except Exception as e:
+                    seed_audio = False
+                    self._log(f"Derope: audio seeding skipped ({type(e).__name__}: {e}); "
+                              "pass 2 will invent its own audio, the output keeps pass-1.",
+                              level="warn")
 
-        latent2 = _derope_nested_av_latent(
-            video_z, audio_latent, dilated, 0.5 if seed_audio else 1.0)
+            latent2 = _derope_nested_av_latent(
+                video_z, audio_latent, dilated, 0.5 if seed_audio else 1.0)
 
-        # Time-anchored conditioning must be re-built on the dilated clock: a
-        # last-frame keyframe or REF2VA refs that sat at real-time positions
-        # now sit at dilated ones. Text-only and first-frame conditioning is
-        # length-independent and is reused as-is.
-        needs_reanchor = bool(
-            (mode == MODE_FL2VA and config.get("last_frame") is not None)
-            or (mode == MODE_REF2VA and (
-                config["ref_images"] or config["ref_videos"]
-                or config["ref_video_audios"] or config["ref_audios"]))
-        )
-        if needs_reanchor:
-            positive2, _ = self._build_conditioning_and_latent(
-                mode, models["clip"], models["vae"], models["audio_vae"],
-                config["prompt"], config, width, height, dilated)
-        else:
-            positive2 = positive
+            # Time-anchored conditioning must be re-built on the dilated clock: a
+            # last-frame keyframe or REF2VA refs that sat at real-time positions
+            # now sit at dilated ones. Text-only and first-frame conditioning is
+            # length-independent and is reused as-is.
+            needs_reanchor = bool(
+                (mode == MODE_FL2VA and config.get("last_frame") is not None)
+                or (mode == MODE_REF2VA and (
+                    config["ref_images"] or config["ref_videos"]
+                    or config["ref_video_audios"] or config["ref_audios"]))
+            )
+            if needs_reanchor:
+                positive2, _ = self._build_conditioning_and_latent(
+                    mode, models["clip"], models["vae"], models["audio_vae"],
+                    config["prompt"], config, width, height, dilated)
+            else:
+                positive2 = positive
 
-        derope_scheduler = "beta" if use_turbo else "simple"
-        sigmas2 = _derope_inject_sigmas(model, derope_scheduler, step_count, derope_inject)
-        noise2 = self._result_tuple(RandomNoise.execute(int(config["seed"]) + 1))[0]
-        guider2 = self._result_tuple(BasicGuider.execute(model, positive2))[0]
+            if low_vram:
+                if needs_reanchor:
+                    self._log("Low VRAM: unloading CLIP after derope re-anchor", level="ok")
+                    self._offload_clip(models["clip"])
+                self._log("Low VRAM: unloading VAEs before derope pass-2 sampling", level="ok")
+                self._offload_vae(models["vae"])
+                self._offload_vae(models["audio_vae"])
+                mm.soft_empty_cache()
 
-        self._progress(5, total_steps, "Derope: pass 2 sampling")
-        sampled2 = self._result_tuple(
-            SamplerCustomAdvanced.execute(noise2, guider2, sampler_obj, sigmas2, latent2)
-        )
-        output_latent2 = sampled2[0] if len(sampled2) > 0 else latent2
-        samples2 = output_latent2.get("samples") if isinstance(output_latent2, dict) else None
-        if samples2 is None:
-            raise RuntimeError("Derope pass 2 returned no packed latent output.")
-        streams2 = samples2.unbind() if getattr(samples2, "is_nested", False) else (samples2,)
-        video_stream2 = streams2[0]
-        audio_stream2 = streams2[-1] if len(streams2) > 1 else None
+            derope_scheduler = "beta" if use_turbo else "simple"
+            sigmas2 = _derope_inject_sigmas(model, derope_scheduler, step_count, derope_inject)
+            noise2 = self._result_tuple(RandomNoise.execute(int(config["seed"]) + 1))[0]
+            guider2 = self._result_tuple(BasicGuider.execute(model, positive2))[0]
+            if live_preview:
+                try:
+                    dilated_fps = FPS * (dilated / float(max(1, length)))
+                    guider2 = _PreviewFixGuider(guider2, fps_override=dilated_fps)
+                    _PREVIEW_STATE.fps_override = float(dilated_fps)
+                except Exception:
+                    pass
 
-        if unload_before_decode:
-            self._log("Unload-before-decode: unloading diffusion model after pass 2",
-                      level="ok")
-            unload_errors = self._unload_sampling_model(model)
-            if unload_errors:
-                self._log("Unload-before-decode warnings: " + " | ".join(unload_errors),
-                          level="warn")
-            self._log("Reloading VAEs for derope decode", level="ok")
-            self._reload_vae(models["vae"])
-            self._reload_vae(models["audio_vae"])
+            self._progress(5, total_steps, "Derope: pass 2 sampling")
+            sampled2 = self._result_tuple(
+                SamplerCustomAdvanced.execute(noise2, guider2, sampler_obj, sigmas2, latent2)
+            )
+            output_latent2 = sampled2[0] if len(sampled2) > 0 else latent2
+            samples2 = output_latent2.get("samples") if isinstance(output_latent2, dict) else None
+            if samples2 is None:
+                raise RuntimeError("Derope pass 2 returned no packed latent output.")
+            streams2 = samples2.unbind() if getattr(samples2, "is_nested", False) else (samples2,)
+            video_stream2 = streams2[0]
+            audio_stream2 = streams2[-1] if len(streams2) > 1 else None
 
-        self._progress(total_steps, total_steps, "Decoding video/audio")
-        video_latent2 = {"samples": video_stream2}
-        if vae_decode_tiled:
-            images2 = nodes.VAEDecodeTiled().decode(
-                models["vae"], video_latent2, 512, 64, 64, 8)[0]
-        else:
-            images2 = nodes.VAEDecode().decode(models["vae"], video_latent2)[0]
-        audio2 = None
-        if audio_stream2 is not None:
-            audio2 = vae_decode_audio(models["audio_vae"], {"samples": audio_stream2})
+            if unload_before_decode:
+                self._log("Unload-before-decode: unloading diffusion model after pass 2",
+                          level="ok")
+                unload_errors = self._unload_sampling_model(model)
+                if unload_errors:
+                    self._log("Unload-before-decode warnings: " + " | ".join(unload_errors),
+                              level="warn")
+            if low_vram or unload_before_decode:
+                self._log("Reloading VAEs for derope decode", level="ok")
+                self._reload_vae(models["vae"])
+                if str(derope_audio) != "keep pass-1 audio (safe default)":
+                    self._reload_vae(models["audio_vae"])
 
-        images = _derope_recover(images2, holds_used)
+            self._progress(total_steps, total_steps, "Decoding video/audio")
+            video_latent2 = {"samples": video_stream2}
+            if vae_decode_tiled:
+                images2 = nodes.VAEDecodeTiled().decode(
+                    models["vae"], video_latent2, 512, 64, 64, 8)[0]
+            else:
+                images2 = nodes.VAEDecode().decode(models["vae"], video_latent2)[0]
 
-        audio = audio1
-        if audio2 is not None and audio1 is not None and str(derope_audio) == "pass-2 foley (seeded)":
-            try:
-                audio = _derope_audio_recover(audio2, holds_used, fps=24,
-                                              reference=audio1, reference_mix=0.0)
-            except Exception as e:
-                self._log(f"Derope: audio recover failed ({type(e).__name__}: {e}); "
-                          "keeping pass-1 audio.", level="warn")
-                audio = audio1
-        return images, audio
+            images = _derope_recover(images2, holds_used)
+
+            audio = audio1
+            want_pass2_audio = str(derope_audio) in ("pass-2 foley (seeded)", "pass-2 invents audio")
+            if want_pass2_audio and audio_stream2 is not None:
+                audio2 = vae_decode_audio(models["audio_vae"], {"samples": audio_stream2})
+                if audio2 is not None:
+                    try:
+                        audio = _derope_audio_recover(
+                            audio2, holds_used, fps=24, reference=audio1, reference_mix=0.0
+                        )
+                    except Exception as e:
+                        self._log(f"Derope: audio recover failed ({type(e).__name__}: {e}); "
+                                  "keeping pass-1 audio.", level="warn")
+                        audio = audio1
+            return images, audio
+        finally:
+            restore_control()
