@@ -44,6 +44,11 @@ Restart ComfyUI after installation or an update.
 - `ChronoEdit Upscaler LoRA (CRT AutoDL)`
 - `ChronoEdit VAE (CRT AutoDL)`
 
+### CRT/AutoDL/DIRECT3D (2)
+
+- `Direct3D v3 CLIP Vision DINOv3 (CRT AutoDL)`
+- `Direct3D v3 Model (CRT AutoDL)`
+
 ### CRT/AutoDL/ERNIE (4)
 
 - `ERNIE CLIP (CRT AutoDL)`
@@ -87,12 +92,15 @@ Restart ComfyUI after installation or an update.
 - `LTX2.5 Temporal Upscaler (CRT AutoDL)`
 - `LTX2.5 VIDEO VAE (CRT AutoDL)`
 
-### CRT/AutoDL/MINIMAXH3 (8)
+### CRT/AutoDL/MINIMAXH3 (11)
 
 - `MiniMax H3 AUDIO VAE (CRT AutoDL)`
 - `MiniMax H3 CLIP (CRT AutoDL)`
 - `MiniMax H3 FL2VA Turbo LoRA (CRT AutoDL)`
 - `MiniMax H3 Fun ControlNet (CRT AutoDL)`
+- `MiniMax H3 Image CLIP (CRT AutoDL)`
+- `MiniMax H3 Image Model (CRT AutoDL)`
+- `MiniMax H3 Image VAE (CRT AutoDL)`
 - `MiniMax H3 LoRA (CRT AutoDL)`
 - `MiniMax H3 Model (CRT AutoDL)`
 - `MiniMax H3 REF2VA Turbo LoRA (CRT AutoDL)`
@@ -122,7 +130,7 @@ Restart ComfyUI after installation or an update.
 
 ### CRT/AutoDL/SAM3Body (4)
 
-- `MoGe-3 Model (CRT AutoDL)`
+- `MoGe Model (CRT AutoDL)`
 - `SAM 3.1 Checkpoint (CRT AutoDL)`
 - `SAM 3D Body Model (CRT AutoDL)`
 - `SAM3DBody RT-DETR Detector (CRT AutoDL)`

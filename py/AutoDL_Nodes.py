@@ -307,6 +307,37 @@ MODELS = {
         "filename": "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
         "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/controlnet/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
     },
+    # MiniMax H3 Image (text-to-image / image edit, no audio stream)
+    "minimax_h3_image_model_int8": {
+        "folder": "diffusion_models",
+        "filename": "minimax_h3_image_pruned_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+    },
+    "minimax_h3_image_model_w4a8": {
+        "folder": "diffusion_models",
+        "filename": "minimax_h3_image_pruned_w4a8.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_w4a8.safetensors",
+    },
+    "minimax_h3_image_model_bf16": {
+        "folder": "diffusion_models",
+        "filename": "minimax_h3_image_pruned_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_bf16.safetensors",
+    },
+    "minimax_h3_image_vae": {
+        "folder": "vae",
+        "filename": "minimax_h3_image_vae_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors",
+    },
+    "minimax_h3_image_clip_9b": {
+        "folder": "text_encoders",
+        "filename": "qwen3.5_9b_w4a8_gptq.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+    },
+    "minimax_h3_image_pe_27b": {
+        "folder": "text_encoders",
+        "filename": "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors",
+    },
     # LTX2.5
     "ltx25_model_32gb": {
         "folder": "diffusion_models",
@@ -404,11 +435,52 @@ MODELS = {
         "filename": "trellis_2_texture_vae_bf16.safetensors",
         "url": "https://huggingface.co/Comfy-Org/Pixal3D/resolve/main/vae/trellis_2_texture_vae_bf16.safetensors",
     },
+    # Direct3D v3 (image-to-3D)
+    "direct3d_model_512_fp16": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_512_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_512_fp16.safetensors",
+    },
+    "direct3d_model_512_int8": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_512_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_512_int8_convrot.safetensors",
+    },
+    "direct3d_model_1024_fp16": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1024_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1024_fp16.safetensors",
+    },
+    "direct3d_model_1024_int8": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1024_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1024_int8_convrot.safetensors",
+    },
+    "direct3d_model_1536_fp16": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1536_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1536_fp16.safetensors",
+    },
+    "direct3d_model_1536_int8": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1536_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1536_int8_convrot.safetensors",
+    },
+    "direct3d_clip_vision": {
+        "folder": "clip_vision",
+        "filename": "dino_v3_vit_h_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/clip_vision/dino_v3_vit_h_bf16.safetensors",
+    },
     # MoGe-3 (depth/FOV for Pixal3D and SAM3DBody pipelines)
     "moge_model": {
         "folder": "geometry_estimation",
         "filename": "moge_3_vitl_fp16.safetensors",
         "url": "https://huggingface.co/Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_3_vitl_fp16.safetensors",
+    },
+    "moge_2_normal_model": {
+        "folder": "geometry_estimation",
+        "filename": "moge_2_vitl_normal_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_2_vitl_normal_fp16.safetensors",
     },
     # Background removal (Pixal3D input prep)
     "birefnet_model": {
@@ -437,6 +509,11 @@ MODELS = {
         "folder": "diffusion_models",
         "filename": "rt_detr_v4-x-hgnet_fp16.safetensors",
         "url": "https://huggingface.co/Comfy-Org/RT-DETR/resolve/main/diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
+    },
+    "rtdetr_model_fp32": {
+        "folder": "diffusion_models",
+        "filename": "rt_detr_v4-x-hgnet_fp32.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/RT-DETR/resolve/main/diffusion_models/rt_detr_v4-x-hgnet_fp32.safetensors",
     },
     # Qwen-Image 2.1
     "qwen21_model": {
@@ -1196,6 +1273,31 @@ class MiniMaxH3FunControlNet(_FixedControlNetLoader):
     MODEL_KEY = "minimax_h3_fun_controlnet"
 
 
+class MiniMaxH3ImageModel(_FixedDiffusionSelector):
+    CATEGORY = "CRT/AutoDL/MINIMAXH3"
+    OPTIONS = {
+        "INT8": "minimax_h3_image_model_int8",
+        "W4A8": "minimax_h3_image_model_w4a8",
+        "BF16": "minimax_h3_image_model_bf16",
+    }
+
+
+class MiniMaxH3ImageVAE(_CoreVAELoader):
+    CATEGORY = "CRT/AutoDL/MINIMAXH3"
+    MODEL_KEY = "minimax_h3_image_vae"
+
+
+class MiniMaxH3ImageCLIP(_FixedCLIPSelector):
+    CATEGORY = "CRT/AutoDL/MINIMAXH3"
+    CLIP_TYPE = "minimax"
+    OPTIONS = {
+        "INT8 (Qwen3-VL-32B Conditioning)": "minimax_h3_clip_int8",
+        "NVFP4 (Qwen3-VL-32B Conditioning)": "minimax_h3_clip_nvfp4",
+        "W4A8 (Qwen3.5-9B Prompt Enhancer)": "minimax_h3_image_clip_9b",
+        "W4A8 (Qwen3.8-27B Prompt Enhancer)": "minimax_h3_image_pe_27b",
+    }
+
+
 # LTX2.5
 class LTX25ModelSelector(_FixedDiffusionSelector):
     CATEGORY = "CRT/AutoDL/LTX2.5"
@@ -1302,6 +1404,24 @@ class Pixal3DTextureVAE(_CoreVAELoader):
     MODEL_KEY = "pixal3d_texture_vae"
 
 
+# Direct3D v3
+class Direct3DModelSelector(_FixedDiffusionSelector):
+    CATEGORY = "CRT/AutoDL/DIRECT3D"
+    OPTIONS = {
+        "512 FP16": "direct3d_model_512_fp16",
+        "512 INT8 ConvRot": "direct3d_model_512_int8",
+        "1024 FP16": "direct3d_model_1024_fp16",
+        "1024 INT8 ConvRot": "direct3d_model_1024_int8",
+        "1536 FP16": "direct3d_model_1536_fp16",
+        "1536 INT8 ConvRot": "direct3d_model_1536_int8",
+    }
+
+
+class Direct3DCLIPVision(_FixedCLIPVisionLoader):
+    CATEGORY = "CRT/AutoDL/DIRECT3D"
+    MODEL_KEY = "direct3d_clip_vision"
+
+
 def _load_checkpoint_simple(key):
     from nodes import CheckpointLoaderSimple
 
@@ -1335,14 +1455,19 @@ class _CoreComboDelegate:
     FUNCTION = "load_model"
     CORE_NODE = None
     WIDGET = "model_name"
+    OPTIONS: dict[str, str] = {}
 
     @classmethod
     def INPUT_TYPES(cls):
+        if cls.OPTIONS:
+            names = list(cls.OPTIONS.keys())
+            return {"required": {"model_name": (names, {"default": names[0]})}}
         return {"required": {}}
 
-    def load_model(self):
-        ensure_model(self.MODEL_KEY)
-        return _call_core_node(self.CORE_NODE, **{self.WIDGET: MODELS[self.MODEL_KEY]["filename"]})
+    def load_model(self, model_name=None):
+        key = self.OPTIONS[model_name] if self.OPTIONS else self.MODEL_KEY
+        ensure_model(key)
+        return _call_core_node(self.CORE_NODE, **{self.WIDGET: MODELS[key]["filename"]})
 
 
 class Pixal3DMoGeModel(_CoreComboDelegate):
@@ -1351,16 +1476,20 @@ class Pixal3DMoGeModel(_CoreComboDelegate):
     RETURN_TYPES = ("MOGE_MODEL",)
     RETURN_NAMES = ("moge_model",)
 
-    def load_model(self):
+    def load_model(self, model_name=None):
         from comfy_extras.nodes_moge import LoadMoGeModel
 
         self.CORE_NODE = LoadMoGeModel
         self.WIDGET = "model_name"
-        return super().load_model()
+        return super().load_model(model_name)
 
 
 class SAM3BodyMoGeModel(Pixal3DMoGeModel):
     CATEGORY = "CRT/AutoDL/SAM3Body"
+    OPTIONS = {
+        "MoGe-3 ViT-L": "moge_model",
+        "MoGe-2 ViT-L Normal": "moge_2_normal_model",
+    }
 
 
 class _BiRefNetLoader(_CoreComboDelegate):
@@ -1450,9 +1579,18 @@ class SAM3BodyCheckpoint(_FixedCheckpointLoader):
     MODEL_KEY = "sam3_checkpoint"
 
 
-class SAM3BodyRTDETRDetector(_FixedDiffusionLoader):
+class SAM3BodyRTDETRDetector(_FixedDiffusionSelector):
     CATEGORY = "CRT/AutoDL/SAM3Body"
-    MODEL_KEY = "rtdetr_model_fp16"
+    OPTIONS = {
+        "FP16": "rtdetr_model_fp16",
+        "FP32": "rtdetr_model_fp32",
+    }
+
+    def load_model(self, model_name, patch_cublaslinear, attention_method, enable_fp16_accumulation):
+        if model_name == "FP32":
+            self.WEIGHT_DTYPE = "fp32"
+            self.COMPUTE_DTYPE = "fp32"
+        return super().load_model(model_name, patch_cublaslinear, attention_method, enable_fp16_accumulation)
 
 
 class Qwen21Model(_FixedDiffusionLoader):
@@ -1568,6 +1706,9 @@ NODE_CLASS_MAPPINGS = {
     "CRTAutoDLMiniMaxH3FL2VATurboLoRA": MiniMaxH3FL2VATurboLoRA,
     "CRTAutoDLMiniMaxH3REF2VATurboLoRA": MiniMaxH3REF2VATurboLoRA,
     "CRTAutoDLMiniMaxH3FunControlNet": MiniMaxH3FunControlNet,
+    "CRTAutoDLMiniMaxH3ImageModel": MiniMaxH3ImageModel,
+    "CRTAutoDLMiniMaxH3ImageVAE": MiniMaxH3ImageVAE,
+    "CRTAutoDLMiniMaxH3ImageCLIP": MiniMaxH3ImageCLIP,
     "CRTAutoDLLTX25ModelSelector": LTX25ModelSelector,
     "CRTAutoDLLTX25AudioVAE": LTX25AudioVAE,
     "CRTAutoDLLTX25VideoVAE": LTX25VideoVAE,
@@ -1585,6 +1726,8 @@ NODE_CLASS_MAPPINGS = {
     "CRTAutoDLPixal3DTextureVAE": Pixal3DTextureVAE,
     "CRTAutoDLPixal3DMoGeModel": Pixal3DMoGeModel,
     "CRTAutoDLPixal3DBiRefNet": Pixal3DBiRefNet,
+    "CRTAutoDLDirect3DModel": Direct3DModelSelector,
+    "CRTAutoDLDirect3DCLIPVision": Direct3DCLIPVision,
     "CRTAutoDLSAM3BodyModel": SAM3BodyModelSelector,
     "CRTAutoDLSAM3BodyCheckpoint": SAM3BodyCheckpoint,
     "CRTAutoDLSAM3BodyRTDETRDetector": SAM3BodyRTDETRDetector,
@@ -1635,6 +1778,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CRTAutoDLMiniMaxH3FL2VATurboLoRA": "MiniMax H3 FL2VA Turbo LoRA (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3REF2VATurboLoRA": "MiniMax H3 REF2VA Turbo LoRA (CRT AutoDL)",
     "CRTAutoDLMiniMaxH3FunControlNet": "MiniMax H3 Fun ControlNet (CRT AutoDL)",
+    "CRTAutoDLMiniMaxH3ImageModel": "MiniMax H3 Image Model (CRT AutoDL)",
+    "CRTAutoDLMiniMaxH3ImageVAE": "MiniMax H3 Image VAE (CRT AutoDL)",
+    "CRTAutoDLMiniMaxH3ImageCLIP": "MiniMax H3 Image CLIP (CRT AutoDL)",
     "CRTAutoDLLTX25ModelSelector": "LTX2.5 Model (CRT AutoDL)",
     "CRTAutoDLLTX25AudioVAE": "LTX2.5 AUDIO VAE (CRT AutoDL)",
     "CRTAutoDLLTX25VideoVAE": "LTX2.5 VIDEO VAE (CRT AutoDL)",
@@ -1652,10 +1798,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CRTAutoDLPixal3DTextureVAE": "Pixal3D Texture VAE (CRT AutoDL)",
     "CRTAutoDLPixal3DMoGeModel": "MoGe-3 Model (CRT AutoDL)",
     "CRTAutoDLPixal3DBiRefNet": "BiRefNet Background Removal (CRT AutoDL)",
+    "CRTAutoDLDirect3DModel": "Direct3D v3 Model (CRT AutoDL)",
+    "CRTAutoDLDirect3DCLIPVision": "Direct3D v3 CLIP Vision DINOv3 (CRT AutoDL)",
     "CRTAutoDLSAM3BodyModel": "SAM 3D Body Model (CRT AutoDL)",
     "CRTAutoDLSAM3BodyCheckpoint": "SAM 3.1 Checkpoint (CRT AutoDL)",
     "CRTAutoDLSAM3BodyRTDETRDetector": "SAM3DBody RT-DETR Detector (CRT AutoDL)",
-    "CRTAutoDLSAM3BodyMoGeModel": "MoGe-3 Model (CRT AutoDL)",
+    "CRTAutoDLSAM3BodyMoGeModel": "MoGe Model (CRT AutoDL)",
     "CRTAutoDLQwen21Model": "Qwen-Image 2.1 Model (CRT AutoDL)",
     "CRTAutoDLQwen21VAE": "Qwen-Image 2.1 VAE (CRT AutoDL)",
     "CRTAutoDLQwen21CLIP": "Qwen-Image 2.1 CLIP Qwen3VL-8B (CRT AutoDL)",
