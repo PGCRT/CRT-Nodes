@@ -251,7 +251,7 @@ class CRT_MiniMaxH3FunControlApply:
 
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "apply"
-    CATEGORY = "CRT/MiniMaxH3"
+    CATEGORY = "CRT/Video/MiniMaxH3"
     DESCRIPTION = ("Condition MiniMax-H3 on a control video and/or an inpaint mask using "
                    "ComfyUI's native Fun ControlNet model patch. Wire between an AutoDL H3 "
                    "model loader and the MiniMax H3 US Models Pipe (CRT).")

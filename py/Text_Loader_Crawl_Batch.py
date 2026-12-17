@@ -6,7 +6,13 @@ import re  # Required for natural sorting
 from ._crawl_common import scan_tree, to_int, folders_with_files, warn
 
 
+MAX_BATCH = 64
+TEXT_OUTPUT_NAMES = tuple(f"text_output_{i + 1}" for i in range(MAX_BATCH))
+FILE_OUTPUT_NAMES = tuple(f"file_name_{i + 1}" for i in range(MAX_BATCH))
+
+
 class TextLoaderCrawlBatch:
+    MAX_BATCH = MAX_BATCH
 
     @staticmethod
     def natural_sort_key(s):
@@ -21,7 +27,7 @@ class TextLoaderCrawlBatch:
                 "folder_path": ("STRING", {"default": "", "tooltip": "Path to the folder containing the text files"}),
                 "batch_count": (
                     "INT",
-                    {"default": 1, "min": 1, "max": 64, "tooltip": "Number of files to load in the batch"},
+                    {"default": 1, "min": 1, "max": cls.MAX_BATCH, "tooltip": "Number of files to load in the batch"},
                 ),
                 "seed": (
                     "INT",
@@ -62,8 +68,8 @@ class TextLoaderCrawlBatch:
             },
         }
 
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("text_output_1",)
+    RETURN_TYPES = ("STRING",) * (MAX_BATCH * 2)
+    RETURN_NAMES = TEXT_OUTPUT_NAMES + FILE_OUTPUT_NAMES
     FUNCTION = "load_text_files_batch"
     CATEGORY = "CRT/Load"
 
@@ -78,18 +84,13 @@ class TextLoaderCrawlBatch:
         return True
 
     def load_text_files_batch(self, folder_path, batch_count, seed, file_extension, max_depth, max_words, subfolder_seed=None):
-        safe_return = tuple([""] * (batch_count * 2))
+        batch_count = max(1, min(to_int(batch_count), MAX_BATCH))
+        safe_return = tuple([""] * (MAX_BATCH * 2))
         if not folder_path or not Path(folder_path).is_dir():
             print(f"[ERROR] Error: Folder '{folder_path}' not found or is not a directory.")
             return safe_return
 
         try:
-            # Dynamically set return types for the UI based on batch_count
-            self.__class__.RETURN_TYPES = ("STRING",) * (batch_count * 2)
-            self.__class__.RETURN_NAMES = tuple(
-                [f"text_output_{i+1}" for i in range(batch_count)] + [f"file_name_{i+1}" for i in range(batch_count)]
-            )
-
             folder = Path(folder_path)
             file_ext = f".{file_extension.strip().lstrip('.').lower()}"
             seed = to_int(seed)
@@ -145,7 +146,8 @@ class TextLoaderCrawlBatch:
                 outputs.append("")
                 file_names.append("")
 
-            return tuple(outputs + file_names)
+            values = outputs + file_names
+            return tuple(values + [""] * (MAX_BATCH * 2 - len(values)))
 
         except Exception as e:
             print(f"[ERROR] An unexpected error occurred: {e}")

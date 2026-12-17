@@ -24,6 +24,10 @@ Restart ComfyUI after installation or an update.
 
 > **Note on updates:** Nodes that have changed inputs, outputs, or widget names may appear red or show `NaN` values in existing workflows. Right-click the node and select **Fix node (recreate)** to refresh its sockets.
 
+### CRT/3D/Face (1)
+
+- `Face Pose (MP FaceMesh) (CRT)`
+
 ### CRT/Audio (8)
 
 - `Audio Frame Adjuster (CRT)`
@@ -62,6 +66,15 @@ Restart ComfyUI after installation or an update.
 - `Flux2Klein HDRI LoRA (CRT AutoDL)`
 - `Flux2Klein Model (CRT AutoDL)`
 - `Flux2Klein VAE (CRT AutoDL)`
+
+### CRT/AutoDL/IDEOGRAM4.6 (6)
+
+- `Ideogram 4.6 CLIP LoRA (CRT AutoDL)`
+- `Ideogram 4.6 CLIP Qwen3VL-8B (CRT AutoDL)`
+- `Ideogram 4.6 DMD2 2-Step LoRA (CRT AutoDL)`
+- `Ideogram 4.6 Model (CRT AutoDL)`
+- `Ideogram 4.6 OpenBlender HDRI LoRA (CRT AutoDL)`
+- `Ideogram 4.6 VAE (CRT AutoDL)`
 
 ### CRT/AutoDL/IDOL (5)
 
@@ -146,12 +159,14 @@ Restart ComfyUI after installation or an update.
 - `Z-Image Turbo Model (CRT AutoDL)`
 - `Z-Image Turbo VAE (CRT AutoDL)`
 
-### CRT/Conditioning (4)
+### CRT/Conditioning (6)
 
 - `CLIP Text Encode + Unload (CRT)`
+- `CLIP Text Encode Batch (CRT)`
 - `Dynamic Prompt Scheduler (CRT)`
 - `File Batch Prompt Scheduler (CRT)`
 - `File Batch Prompt Scheduler KREA2 (CRT)`
+- `Set Reference Multi Latent Cached (CRT)`
 
 ### CRT/Depth (2)
 
@@ -198,18 +213,20 @@ Restart ComfyUI after installation or an update.
 - `Scale Latent To Megapixels (CRT)`
 - `VAE Decode Last Frame (CRT)`
 
-### CRT/LLM (2)
+### CRT/LLM (3)
 
+- `Ideogram 4.6 Magic Prompt (Batch)`
 - `OpenCode Go Bridge (CRT)`
 - `OpenCode Go Thinking Display (CRT)`
 
-### CRT/Load (14)
+### CRT/Load (16)
 
 - `Audio Loader Crawl (CRT)`
 - `Audio Loader Crawl Batch (CRT)`
 - `FileSearch Crawl (CRT)`
 - `Image Loader Crawl (CRT)`
 - `Image Loader Crawl Batch (CRT)`
+- `Load Conditioning (CRT)`
 - `Load Image Base64 (CRT)`
 - `Load Image Resize (CRT)`
 - `Load Last Image (CRT)`
@@ -218,6 +235,7 @@ Restart ComfyUI after installation or an update.
 - `Load Latents Conditioning (CRT)`
 - `Text Loader Crawl (CRT)`
 - `Text Loader Crawl Batch (CRT)`
+- `Text Loader Crawl Batch List (CRT)`
 - `Video Loader Crawl (CRT)`
 
 ### CRT/Logic (3)
@@ -231,24 +249,10 @@ Restart ComfyUI after installation or an update.
 - `Magic LoRA Loader (CRT)`
 - `Magic Save Merged LoRA (CRT)`
 
-### CRT/LTX2.5 (3)
-
-- `LTX Unified Sampler (CRT)`
-- `LTX US Config (CRT)`
-- `LTX US Models Pipe (CRT)`
-
 ### CRT/Mask (2)
 
 - `Mask Censor (CRT)`
 - `Mask Temporal Enhancer (CRT)`
-
-### CRT/MiniMaxH3 (5)
-
-- `MiniMax H3 Fun Control Apply (CRT)`
-- `MiniMax H3 Unified Sampler (CRT)`
-- `MiniMax H3 US Config (CRT)`
-- `MiniMax H3 US Models Pipe (CRT)`
-- `MiniMax H3 US Models Pipe CNET (CRT)`
 
 ### CRT/Sampling (9)
 
@@ -262,9 +266,10 @@ Restart ComfyUI after installation or an update.
 - `WAN 2.2 Batch Sampler (CRT)`
 - `WAN 2.2 LoRA Compare Sampler (CRT)`
 
-### CRT/Save (8)
+### CRT/Save (9)
 
 - `Save Audio With Path (CRT)`
+- `Save Conditioning Batch (CRT)`
 - `Save Image Base64 (CRT)`
 - `Save Image With Path (CRT)`
 - `Save JPEG Websocket (CRT)`
@@ -322,6 +327,20 @@ Restart ComfyUI after installation or an update.
 - `Even Batch Picker (CRT)`
 - `Get First & Last Frame (CRT)`
 - `Seamless Loop Blender (CRT)`
+
+### CRT/Video/LTX2.5 (3)
+
+- `LTX Unified Sampler (CRT)`
+- `LTX US Config (CRT)`
+- `LTX US Models Pipe (CRT)`
+
+### CRT/Video/MiniMaxH3 (5)
+
+- `MiniMax H3 Fun Control Apply (CRT)`
+- `MiniMax H3 Unified Sampler (CRT)`
+- `MiniMax H3 US Config (CRT)`
+- `MiniMax H3 US Models Pipe (CRT)`
+- `MiniMax H3 US Models Pipe CNET (CRT)`
 
 ## Links
 

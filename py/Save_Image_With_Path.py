@@ -1,5 +1,4 @@
 import os
-import secrets
 
 import folder_paths
 import numpy as np
@@ -31,7 +30,7 @@ class SaveImageWithPath:
                     "STRING",
                     {
                         "default": "output",
-                        "tooltip": "Base file name without extension. Leave empty to generate a random name. Existing files are never overwritten.",
+                        "tooltip": "Base file name without extension. Leave empty to auto-generate padding-free sequence names (0001, 0002, ...). Existing files are never overwritten.",
                     },
                 ),
                 "suffix": (
@@ -55,8 +54,9 @@ class SaveImageWithPath:
     INPUT_IS_LIST = True
     DESCRIPTION = (
         "Saves every image in a batch to a specified folder without overwriting "
-        "existing files. An empty filename generates a random name. Accepts a "
-        "batched filename list, paired with the image batch item by item."
+        "existing files. An empty filename generates Blender-style sequence "
+        "names (0001, 0002, ...). Accepts a batched filename list, paired with "
+        "the image batch item by item."
     )
 
     @classmethod
@@ -78,6 +78,17 @@ class SaveImageWithPath:
                 return final_path, open(final_path, "xb")
             except FileExistsError:
                 counter += 1
+
+    @staticmethod
+    def _reserve_auto_file(directory, extension, start_index, suffix=""):
+        """Atomically reserve the next free "0001"-style path, starting at start_index."""
+        index = start_index
+        while True:
+            final_path = os.path.join(directory, f"{index:04d}{suffix}.{extension}")
+            try:
+                return final_path, index + 1, open(final_path, "xb")
+            except FileExistsError:
+                index += 1
 
     def save_images(
         self,
@@ -124,28 +135,23 @@ class SaveImageWithPath:
 
             filename_count = len(filenames)
             total = len(pil_images)
+            next_auto_index = 1
 
             for index, pil_image in enumerate(pil_images):
                 if filename_count > 1:
                     # Batched filenames pair 1:1 with the image batch
                     name_index = min(index, filename_count - 1)
                     filename_clean = str(filenames[name_index]).strip().lstrip("/\\")
-                    random_filename = not filename_clean
-                    filename_root = (
-                        f"image_{secrets.token_hex(16)}"
-                        if random_filename
-                        else filename_clean
-                    )
-                    base_filename = f"{filename_root}{suffix_clean}"
                 else:
                     filename_clean = str(filenames[0]).strip().lstrip("/\\")
-                    random_filename = not filename_clean
-                    filename_root = (
-                        f"image_{secrets.token_hex(16)}"
-                        if random_filename
-                        else filename_clean
-                    )
-                    filename_root = f"{filename_root}{suffix_clean}"
+
+                auto_filename = not filename_clean
+                if auto_filename:
+                    base_filename = None
+                elif filename_count > 1:
+                    base_filename = f"{filename_clean}{suffix_clean}"
+                else:
+                    filename_root = f"{filename_clean}{suffix_clean}"
                     base_filename = (
                         f"{filename_root}_{index + 1}"
                         if total > 1
@@ -155,11 +161,21 @@ class SaveImageWithPath:
                 final_filepath = None
                 file_handle = None
                 try:
-                    final_filepath, file_handle = self._reserve_unique_file(
-                        final_dir,
-                        base_filename,
-                        extension_clean,
-                    )
+                    if auto_filename:
+                        final_filepath, next_auto_index, file_handle = (
+                            self._reserve_auto_file(
+                                final_dir,
+                                extension_clean,
+                                next_auto_index,
+                                suffix_clean,
+                            )
+                        )
+                    else:
+                        final_filepath, file_handle = self._reserve_unique_file(
+                            final_dir,
+                            base_filename,
+                            extension_clean,
+                        )
                     with file_handle:
                         if extension_clean == "jpg":
                             pil_image.save(
@@ -180,7 +196,7 @@ class SaveImageWithPath:
                             pass
                     raise
 
-                name_mode = "random name" if random_filename else "unique path"
+                name_mode = "auto name" if auto_filename else "unique path"
                 print(
                     f"[CRT Save Image With Path][OK] Saved using {name_mode}: "
                     f"{final_filepath}"

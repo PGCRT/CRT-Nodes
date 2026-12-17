@@ -1,7 +1,7 @@
 [project]
 name = "crt-nodes"
 description = "CRT-Nodes is a collection of custom nodes for ComfyUI"
-version = "2.26.2"
+version = "2.27.3"
 license = {file = "LICENSE"}
 dependencies = [
     "opencv-contrib-python",

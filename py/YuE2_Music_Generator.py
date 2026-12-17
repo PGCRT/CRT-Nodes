@@ -30,11 +30,14 @@ logger = logging.getLogger(__name__)
 
 MODEL_VERSIONS = {
     "YuE2-3B (Recommended)": "m-a-p/YuE2-3B",
+    "YuE2-3B (local: models/checkpoints/YuE2-3B)": "C:/ComfyUI_windows_portable/ComfyUI/models/checkpoints/YuE2-3B",
+    "YuE2-RS-FTW-4.6B (local: models/checkpoints/YuE2-RS-FTW-4.6B)": "C:/ComfyUI_windows_portable/ComfyUI/models/checkpoints/YuE2-RS-FTW-4.6B",
 }
 
 VAE_VERSIONS = {
     "YuE2-Vae (Recommended)": "m-a-p/YuE2-Vae",
     "YuE2-Vae-legacy (Benchmark)": "m-a-p/YuE2-Vae-legacy",
+    "YuE2-Vae (local: models/vae/YuE2-Vae)": "C:/ComfyUI_windows_portable/ComfyUI/models/vae/YuE2-Vae",
 }
 
 DEFAULT_LYRICS = """[Verse]
@@ -184,14 +187,21 @@ def apply_lora(model, lora, sign):
         return 0
     factor = sign * float(lora["scale"]) * float(lora["scaling"])
     applied = 0
+    skipped = 0
     for name, (a, b) in lora["deltas"].items():
         try:
             module = model.get_submodule(name)
         except AttributeError:
+            skipped += 1
             continue
         delta = (b.to(torch.float32) @ a.to(torch.float32)) * factor
         module.weight.data.add_(delta.to(module.weight))
         applied += 1
+    if skipped:
+        logger.warning(
+            f"YuE: LoRA {lora.get('path')} applied to {applied} modules, {skipped} skipped: "
+            f"the base model has fewer layers than the one this adapter was trained on "
+            f"(4.6B adapters need the YuE2-RS-FTW-4.6B model, not YuE2-3B)")
     for param_path, delta in lora.get("direct", {}).items():
         module_name, _, param_name = param_path.rpartition(".")
         try:

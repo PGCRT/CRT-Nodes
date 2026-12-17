@@ -1,7 +1,7 @@
 """
 @author: CRT
 @title: CRT-Nodes
-@version: 2.26.2
+@version: 2.27.3
 @project: "https://github.com/PGCRT/CRT-Nodes",
 @description: Set of nodes for ComfyUI
 https://discord.gg/8wYS9MBQqp
@@ -12,6 +12,11 @@ import os
 import sys
 
 sys.modules["crt_nodes"] = sys.modules[__name__]
+
+# Drop cached copy of the cached-reference node so hot reloads pick up edits.
+for _crt_mod_name in list(sys.modules):
+    if _crt_mod_name.startswith("crt_nodes.py.Reference_Multi_Latent_Cached_CRT"):
+        del sys.modules[_crt_mod_name]
 __package__ = "crt_nodes"
 
 if sys.platform == "win32":
@@ -71,6 +76,7 @@ if True:
     from .py.Simple_Knob import SimpleKnobNode
     from .py.Simple_Toggle import SimpleToggleNode
     from .py.CLIP_Text_Encode_Unload import CRTCLIPTextEncode
+    from .py.CLIP_Text_Encode_Batch import BatchConditioning
     from .py.Load_Image_Resize import LoadImageResize
     from .py.Autoprompt_Processor import AutopromptProcessor
     from .py.Chroma_Key_Overlay import CRTChromaKeyOverlay
@@ -92,7 +98,9 @@ if True:
     from .py.Save_Latent_With_Path import SaveLatentWithPath
     from .py.Load_Last_Latent import LoadLastLatent
     from .py.Save_Latents_Conditioning import SaveLatentsConditioning
+    from .py.Save_Conditioning_Batch import SaveConditioningBatch
     from .py.Load_Latents_Conditioning import LoadLatentsConditioning
+    from .py.Load_Conditioning import LoadConditioning
     from .py.Enable_Latent import EnableLatent
     from .py.Boolean_Invert import BooleanInvert
     from .py.Strength_To_Steps_Node import StrengthToStepsNode
@@ -117,6 +125,10 @@ if True:
         CRT_FileBatchPromptSchedulerKREA2,
     )
     from .py.Text_Loader_Crawl_Batch import TextLoaderCrawlBatch
+    from .py.Ideogram46_Magic_Batch import (
+        Ideogram46MagicPromptBatch,
+        TextFileCrawlBatch,
+    )
     from .py.Text_Add_Rows import TextAddRows
     from .py.Text_Rows_Crawl import TextRowsCrawl
     from .py.Extract_QA import ExtractQA
@@ -147,6 +159,7 @@ if True:
     from .py.Image_Scale_Range_From_MP import ImageScaleRangeFromMp
     from .py.Load_Image_Base64 import LoadImageBase64
     from .py.Reference_Latent_Batch import ReferenceLatentBatch
+    from .py.Reference_Multi_Latent_Cached_CRT import CRTReferenceMultiLatentCached
     from .py.Save_Jpeg_Websocket import SaveJpegWebsocket
     from .py.Tile_Checker import ImageTileChecker
     from .py.Scale_Latent_To_Megapixels import ScaleLatentToMegapixels
@@ -230,6 +243,12 @@ if True:
     except Exception as e:
         print(f"[CRT-Nodes] Warning: Audio Transcript Batch node unavailable: {e}")
 
+    CRT_FacePoseMPFaceMesh = None
+    try:
+        from .py.Face_Pose_MP_FaceMesh import CRT_FacePoseMPFaceMesh
+    except Exception as e:
+        print(f"[CRT-Nodes] Warning: Face Pose (MP FaceMesh) node unavailable: {e}")
+
     try:
         comfy_dir = os.path.dirname(folder_paths.__file__)
         models_dir = os.path.join(comfy_dir, "models")
@@ -277,6 +296,7 @@ NODE_CLASS_MAPPINGS = {
     "SimpleKnobNode": SimpleKnobNode,
     "SimpleToggleNode": SimpleToggleNode,
     "CRTCLIPTextEncode": CRTCLIPTextEncode,
+    "BatchConditioning": BatchConditioning,
     "LoadImageResize": LoadImageResize,
     "AutopromptProcessor": AutopromptProcessor,
     "CRTChromaKeyOverlay": CRTChromaKeyOverlay,
@@ -298,7 +318,9 @@ NODE_CLASS_MAPPINGS = {
     "SaveLatentWithPath": SaveLatentWithPath,
     "LoadLastLatent": LoadLastLatent,
     "SaveLatentsConditioning": SaveLatentsConditioning,
+    "SaveConditioningBatch": SaveConditioningBatch,
     "LoadLatentsConditioning": LoadLatentsConditioning,
+    "LoadConditioning": LoadConditioning,
     "EnableLatent": EnableLatent,
     "BooleanInvert": BooleanInvert,
     "Strength To Steps": StrengthToStepsNode,
@@ -321,6 +343,8 @@ NODE_CLASS_MAPPINGS = {
     "CRT_FileBatchPromptScheduler": CRT_FileBatchPromptScheduler,
     "CRT_FileBatchPromptSchedulerKREA2": CRT_FileBatchPromptSchedulerKREA2,
     "TextLoaderCrawlBatch": TextLoaderCrawlBatch,
+    "TextFileCrawlBatch": TextFileCrawlBatch,
+    "Ideogram46MagicPromptBatch": Ideogram46MagicPromptBatch,
     "AudioOrManualFrameCount": AudioOrManualFrameCount,
     "CRT_QuantizeAndCropImage": CRT_QuantizeAndCropImage,
     "CRT_StringBatcher": CRT_StringBatcher,
@@ -351,6 +375,7 @@ NODE_CLASS_MAPPINGS = {
     "ImageScaleRangeFromMp": ImageScaleRangeFromMp,
     "LoadImageBase64": LoadImageBase64,
     "ReferenceLatentBatch": ReferenceLatentBatch,
+    "CRTReferenceMultiLatentCached": CRTReferenceMultiLatentCached,
     "SaveJpegWebsocket": SaveJpegWebsocket,
     "ImageTileChecker": ImageTileChecker,
     "ScaleLatentToMegapixels": ScaleLatentToMegapixels,
@@ -401,6 +426,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "SimpleKnobNode": "K",
     "SimpleToggleNode": "T",
     "CRTCLIPTextEncode": "CLIP Text Encode + Unload (CRT)",
+    "BatchConditioning": "CLIP Text Encode Batch (CRT)",
     "LoadImageResize": "Load Image Resize (CRT)",
     "AutopromptProcessor": "AutopromptProcessor (CRT)",
     "CRTChromaKeyOverlay": "Chroma Key Overlay (CRT)",
@@ -422,7 +448,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "SaveLatentWithPath": "Save Latent With Path (CRT)",
     "LoadLastLatent": "Load Last Latent (CRT)",
     "SaveLatentsConditioning": "Save Latents Conditioning (CRT)",
+    "SaveConditioningBatch": "Save Conditioning Batch (CRT)",
     "LoadLatentsConditioning": "Load Latents Conditioning (CRT)",
+    "LoadConditioning": "Load Conditioning (CRT)",
     "EnableLatent": "Enable Latent (CRT)",
     "BooleanInvert": "Boolean Invert (CRT)",
     "Strength To Steps": "Strength to Steps (CRT)",
@@ -447,6 +475,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
         "File Batch Prompt Scheduler KREA2 (CRT)"
     ),
     "TextLoaderCrawlBatch": "Text Loader Crawl Batch (CRT)",
+    "TextFileCrawlBatch": "Text Loader Crawl Batch List (CRT)",
+    "Ideogram46MagicPromptBatch": "Ideogram 4.6 Magic Prompt (Batch)",
     "AudioOrManualFrameCount": "Frame Count (Audio or Manual) (CRT)",
     "CRT_QuantizeAndCropImage": "Quantize and Crop Image (CRT)",
     "CRT_StringBatcher": "String Batcher (CRT)",
@@ -477,6 +507,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ImageScaleRangeFromMp": "Image Scale Range From MP (CRT)",
     "LoadImageBase64": "Load Image Base64 (CRT)",
     "ReferenceLatentBatch": "Reference Latent Batch (CRT)",
+    "CRTReferenceMultiLatentCached": "Set Reference Multi Latent Cached (CRT)",
     "SaveJpegWebsocket": "Save JPEG Websocket (CRT)",
     "ImageTileChecker": "Image Tile Checker (CRT)",
     "ScaleLatentToMegapixels": "Scale Latent To Megapixels (CRT)",
@@ -523,6 +554,12 @@ if CRT_AudioTranscriptBatch is not None:
     NODE_CLASS_MAPPINGS["CRT_AudioTranscriptBatch"] = CRT_AudioTranscriptBatch
     NODE_DISPLAY_NAME_MAPPINGS["CRT_AudioTranscriptBatch"] = (
         "Audio Transcript Batch (CRT)"
+    )
+
+if CRT_FacePoseMPFaceMesh is not None:
+    NODE_CLASS_MAPPINGS["CRT_FacePoseMPFaceMesh"] = CRT_FacePoseMPFaceMesh
+    NODE_DISPLAY_NAME_MAPPINGS["CRT_FacePoseMPFaceMesh"] = (
+        "Face Pose (MP FaceMesh) (CRT)"
     )
 
 # Filter out None values from mappings

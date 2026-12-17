@@ -691,7 +691,7 @@ class CRT_MiniMaxH3USModelsPipe:
     RETURN_TYPES = ("MINIMAXH3_US_MODELS_PIPE",)
     RETURN_NAMES = ("models_pipe",)
     FUNCTION = "build_pipe"
-    CATEGORY = "CRT/MiniMaxH3"
+    CATEGORY = "CRT/Video/MiniMaxH3"
     DESCRIPTION = "Bundles the MiniMax H3 model variants, video/audio VAEs, and CLIP for the Unified Sampler. Evaluates all connected model sockets so switching mode or Turbo in the sampler never hits a stale cached pipe."
 
     @classmethod
@@ -939,7 +939,7 @@ class CRT_MiniMaxH3USModelsPipeCNET(CRT_MiniMaxH3USModelsPipe):
     RETURN_TYPES = ("MINIMAXH3_US_MODELS_PIPE",)
     RETURN_NAMES = ("models_pipe",)
     FUNCTION = "build_pipe"
-    CATEGORY = "CRT/MiniMaxH3"
+    CATEGORY = "CRT/Video/MiniMaxH3"
     DESCRIPTION = ("Alt Models Pipe with an integrated MiniMax-H3 Fun-ControlNet. The control "
                    "video's aspect and quantized 17n+5 frame count override the sampler's "
                    "aspect/duration, and its megapixels target overrides the sampler's unless "
@@ -1126,7 +1126,7 @@ class CRT_MiniMaxH3USConfig:
     RETURN_TYPES = ("MINIMAXH3_US_CONFIG_PIPE",)
     RETURN_NAMES = ("config_pipe",)
     FUNCTION = "build_pipe"
-    CATEGORY = "CRT/MiniMaxH3"
+    CATEGORY = "CRT/Video/MiniMaxH3"
     DESCRIPTION = "Collects the prompt, seed, optional keyframes and REF2VA reference media, plus per-workflow overrides for the unified sampler."
 
     def build_pipe(self, prompt, seed, **kwargs):
@@ -1662,7 +1662,7 @@ class CRT_MiniMaxH3UnifiedSampler:
     RETURN_TYPES = ("IMAGE", "AUDIO")
     RETURN_NAMES = ("images", "audio")
     FUNCTION = "sample"
-    CATEGORY = "CRT/MiniMaxH3"
+    CATEGORY = "CRT/Video/MiniMaxH3"
     DESCRIPTION = "Unified MiniMax H3 sampler: orchestrates conditioning, sigma shift, speed patches, scheduling, and AV decode for T2V / FL2VA / REF2VA."
 
     @staticmethod

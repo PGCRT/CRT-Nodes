@@ -466,6 +466,37 @@ MODELS = {
         "filename": "direct3d_v3_1536_int8_convrot.safetensors",
         "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1536_int8_convrot.safetensors",
     },
+    # Direct3D v3.1.1 (updated checkpoints)
+    "direct3d_v11_model_512_bf16": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1.1_512_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1.1_512_bf16.safetensors",
+    },
+    "direct3d_v11_model_512_int8": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1.1_512_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1.1_512_int8_convrot.safetensors",
+    },
+    "direct3d_v11_model_1024_bf16": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1.1_1024_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1.1_1024_bf16.safetensors",
+    },
+    "direct3d_v11_model_1024_int8": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1.1_1024_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1.1_1024_int8_convrot.safetensors",
+    },
+    "direct3d_v11_model_1536_bf16": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1.1_1536_bf16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1.1_1536_bf16.safetensors",
+    },
+    "direct3d_v11_model_1536_int8": {
+        "folder": "diffusion_models",
+        "filename": "direct3d_v3_1.1_1536_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Direct3D-v3/resolve/main/diffusion_models/direct3d_v3_1.1_1536_int8_convrot.safetensors",
+    },
     "direct3d_clip_vision": {
         "folder": "clip_vision",
         "filename": "dino_v3_vit_h_bf16.safetensors",
@@ -597,6 +628,44 @@ MODELS = {
         "filename": "flux2-vae.safetensors",
         "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
     },
+    # Ideogram 4.6 (INT8 ConvRot ComfyUI files)
+    "ideogram46_model": {
+        "folder": "diffusion_models",
+        "filename": "ID46_int8_convrot.safetensors",
+        "url": "https://huggingface.co/UntMods/ID46_int8_convrot.safetensors/resolve/main/ID46_int8_convrot.safetensors",
+        # Official ComfyUI filename; accept it in place without renaming.
+        "alternate_filenames": ["ideogram_4.6_int8_convrot.safetensors"],
+        "preserve_alternate_filenames": True,
+    },
+    "ideogram46_vae": {
+        "folder": "vae",
+        "filename": "flux2-vae.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
+    },
+    # Same file and LFS hash as qwen21_clip; share its URL and on-disk filename.
+    "ideogram46_clip": {
+        "folder": "text_encoders",
+        "filename": "qwen3vl_8b_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+    },
+    "ideogram46_dmd2_2step_lora": {
+        "folder": "loras",
+        "filename": "ideogram_4.6_dmd2_2step_lora.safetensors",
+        "url": "https://huggingface.co/linoyts/Ideogram-4.6-dev-DMD2-2steps/resolve/main/pytorch_lora_weights.safetensors",
+    },
+    # Qwen3VL prompt-enhancer LoRA; accept the official magic-prompt filename in place if present.
+    "ideogram46_clip_lora": {
+        "folder": "loras",
+        "filename": "qwen3vl_8b_ID46_PE.safetensors",
+        "url": "https://huggingface.co/UntMods/ID46_int8_convrot.safetensors/resolve/main/qwen3vl_8b_ID46_PE.safetensors",
+        "alternate_filenames": ["qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"],
+        "preserve_alternate_filenames": True,
+    },
+    "ideogram46_openblender_hdri_lora": {
+        "folder": "loras",
+        "filename": "ID46_OpenBlender_HDRI_1250_B6.safetensors",
+        "url": "https://huggingface.co/UntMods/ID46_int8_convrot.safetensors/resolve/main/ID46_OpenBlender_HDRI_1250_B6.safetensors",
+    },
 }
 
 
@@ -630,6 +699,8 @@ def ensure_model(key):
     for alternate in spec.get("alternate_filenames", []):
         alternate_path = os.path.join(_model_dir(spec["folder"]), alternate)
         if os.path.exists(alternate_path):
+            if spec.get("preserve_alternate_filenames"):
+                return alternate_path
             os.makedirs(os.path.dirname(target), exist_ok=True)
             os.replace(alternate_path, target)
             return target
@@ -981,6 +1052,26 @@ class _FixedLoRALoader:
         lora = comfy.utils.load_torch_file(ensure_model(self.MODEL_KEY), safe_load=True)
         model_lora, _ = comfy.sd.load_lora_for_models(model, None, lora, strength_model, 0)
         return (model_lora,)
+
+
+class _FixedCLIPLoRALoader:
+    RETURN_TYPES = ("CLIP",)
+    RETURN_NAMES = ("CLIP",)
+    FUNCTION = "load_lora"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "clip": ("CLIP",),
+                "strength_clip": ("FLOAT", {"default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01}),
+            }
+        }
+
+    def load_lora(self, clip, strength_clip):
+        lora = comfy.utils.load_torch_file(ensure_model(self.MODEL_KEY), safe_load=True)
+        _, clip_lora = comfy.sd.load_lora_for_models(None, clip, lora, 0, strength_clip)
+        return (clip_lora,)
 
 
 class _FixedLoRASelector(_FixedLoRALoader):
@@ -1408,6 +1499,13 @@ class Pixal3DTextureVAE(_CoreVAELoader):
 class Direct3DModelSelector(_FixedDiffusionSelector):
     CATEGORY = "CRT/AutoDL/DIRECT3D"
     OPTIONS = {
+        "512 v1.1 BF16": "direct3d_v11_model_512_bf16",
+        "512 v1.1 INT8 ConvRot": "direct3d_v11_model_512_int8",
+        "1024 v1.1 BF16": "direct3d_v11_model_1024_bf16",
+        "1024 v1.1 INT8 ConvRot": "direct3d_v11_model_1024_int8",
+        "1536 v1.1 BF16": "direct3d_v11_model_1536_bf16",
+        "1536 v1.1 INT8 ConvRot": "direct3d_v11_model_1536_int8",
+        # Original v3 checkpoints, labels kept unchanged for saved workflows.
         "512 FP16": "direct3d_model_512_fp16",
         "512 INT8 ConvRot": "direct3d_model_512_int8",
         "1024 FP16": "direct3d_model_1024_fp16",
@@ -1676,6 +1774,94 @@ class IdolBiRefNet(_BiRefNetLoader):
     MODEL_KEY = "birefnet_model"
 
 
+# Ideogram 4.6
+class Ideogram46Model(_FixedDiffusionLoader):
+    CATEGORY = "CRT/AutoDL/IDEOGRAM4.6"
+    MODEL_KEY = "ideogram46_model"
+
+
+class Ideogram46VAE(_CoreVAELoader):
+    CATEGORY = "CRT/AutoDL/IDEOGRAM4.6"
+    MODEL_KEY = "ideogram46_vae"
+
+
+class Ideogram46CLIP(_FixedCLIPLoader):
+    CATEGORY = "CRT/AutoDL/IDEOGRAM4.6"
+    MODEL_KEY = "ideogram46_clip"
+    CLIP_TYPE = "ideogram4"
+
+
+class Ideogram46DMD2LoRA(_FixedLoRALoader):
+    CATEGORY = "CRT/AutoDL/IDEOGRAM4.6"
+    MODEL_KEY = "ideogram46_dmd2_2step_lora"
+
+    @staticmethod
+    def _convert_diffusers_lora(lora):
+        """Convert the HF diffusers-format DMD2 LoRA (linoyts/Ideogram-4.6-dev-DMD2-2steps)
+        to ComfyUI's fused attention layout.
+
+        The HF file stores attention LoRAs as separate to_q/to_k/to_v/to_out.0 projections
+        under "transformer.layers.N.attention.*", while ComfyUI's Ideogram4 model fuses
+        q/k/v into one "qkv" linear and calls the output projection "o". We pack the
+        three q/k/v adapters into a block-diagonal rank-3r adapter on the fused qkv weight
+        and remap to_out.0 to o, so comfy.sd.load_lora_for_models can patch the model.
+        """
+        import re
+        if not any(k.startswith("transformer.layers.") for k in lora):
+            return lora
+
+        pattern = re.compile(
+            r"^transformer\.layers\.(\d+)\.attention\.(to_q|to_k|to_v|to_out\.0)\.(lora_A|lora_B)\.weight$"
+        )
+        layers = {}
+        converted = {}
+        for key, tensor in lora.items():
+            m = pattern.match(key)
+            if m is None:
+                converted[key] = tensor
+                continue
+            idx, proj, which = m.groups()
+            layers.setdefault(idx, {}).setdefault(proj, {})[which] = tensor
+
+        for idx, projs in layers.items():
+            base = "diffusion_model.layers.{}.attention".format(idx)
+            qkv_parts = [projs.get(p) for p in ("to_q", "to_k", "to_v")]
+            if all(p is not None and "lora_A" in p and "lora_B" in p for p in qkv_parts):
+                downs = [p["lora_A"] for p in qkv_parts]  # each [r, in]
+                ups = [p["lora_B"] for p in qkv_parts]    # each [out, r]
+                out_dim, rank = ups[0].shape[0], ups[0].shape[1]
+                fused_up = torch.zeros(
+                    (out_dim * 3, rank * 3), dtype=ups[0].dtype, device=ups[0].device
+                )
+                for i, up in enumerate(ups):
+                    fused_up[i * out_dim:(i + 1) * out_dim, i * rank:(i + 1) * rank] = up
+                converted["{}.qkv.lora_down.weight".format(base)] = torch.cat(downs, dim=0)
+                converted["{}.qkv.lora_up.weight".format(base)] = fused_up
+
+            out_proj = projs.get("to_out.0")
+            if out_proj is not None and "lora_A" in out_proj and "lora_B" in out_proj:
+                converted["{}.o.lora_down.weight".format(base)] = out_proj["lora_A"]
+                converted["{}.o.lora_up.weight".format(base)] = out_proj["lora_B"]
+
+        return converted
+
+    def load_lora(self, model, strength_model):
+        lora = comfy.utils.load_torch_file(ensure_model(self.MODEL_KEY), safe_load=True)
+        lora = self._convert_diffusers_lora(lora)
+        model_lora, _ = comfy.sd.load_lora_for_models(model, None, lora, strength_model, 0)
+        return (model_lora,)
+
+
+class Ideogram46CLIPLoRA(_FixedCLIPLoRALoader):
+    CATEGORY = "CRT/AutoDL/IDEOGRAM4.6"
+    MODEL_KEY = "ideogram46_clip_lora"
+
+
+class Ideogram46OpenBlenderHDRILoRA(_FixedLoRALoader):
+    CATEGORY = "CRT/AutoDL/IDEOGRAM4.6"
+    MODEL_KEY = "ideogram46_openblender_hdri_lora"
+
+
 NODE_CLASS_MAPPINGS = {
     "CRTAutoDLZImageTurboModel": ZImageTurboModel,
     "CRTAutoDLZImageTurboVAE": ZImageTurboVAE,
@@ -1746,6 +1932,12 @@ NODE_CLASS_MAPPINGS = {
     "CRTAutoDLIdolDecoderVAE": IdolDecoderVAE,
     "CRTAutoDLIdolFlux2VAE": IdolFlux2VAE,
     "CRTAutoDLIdolBiRefNet": IdolBiRefNet,
+    "CRTAutoDLIdeogram46Model": Ideogram46Model,
+    "CRTAutoDLIdeogram46VAE": Ideogram46VAE,
+    "CRTAutoDLIdeogram46CLIP": Ideogram46CLIP,
+    "CRTAutoDLIdeogram46DMD2LoRA": Ideogram46DMD2LoRA,
+    "CRTAutoDLIdeogram46CLIPLoRA": Ideogram46CLIPLoRA,
+    "CRTAutoDLIdeogram46OpenBlenderHDRILoRA": Ideogram46OpenBlenderHDRILoRA,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -1818,4 +2010,10 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CRTAutoDLIdolDecoderVAE": "Idol Decoder VAE (CRT AutoDL)",
     "CRTAutoDLIdolFlux2VAE": "Idol Flux2 VAE (CRT AutoDL)",
     "CRTAutoDLIdolBiRefNet": "Idol BiRefNet Background Removal (CRT AutoDL)",
+    "CRTAutoDLIdeogram46Model": "Ideogram 4.6 Model (CRT AutoDL)",
+    "CRTAutoDLIdeogram46VAE": "Ideogram 4.6 VAE (CRT AutoDL)",
+    "CRTAutoDLIdeogram46CLIP": "Ideogram 4.6 CLIP Qwen3VL-8B (CRT AutoDL)",
+    "CRTAutoDLIdeogram46DMD2LoRA": "Ideogram 4.6 DMD2 2-Step LoRA (CRT AutoDL)",
+    "CRTAutoDLIdeogram46CLIPLoRA": "Ideogram 4.6 CLIP LoRA (CRT AutoDL)",
+    "CRTAutoDLIdeogram46OpenBlenderHDRILoRA": "Ideogram 4.6 OpenBlender HDRI LoRA (CRT AutoDL)",
 }
