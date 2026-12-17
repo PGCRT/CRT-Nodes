@@ -513,16 +513,87 @@ def _generate_batch_text(clip, prompts, seeds, width, height, max_length, temper
     return captions
 
 
+def _salvage_truncated_json(text):
+    """Recover a JSON object that was cut off by max_length. Closes an open string/brackets,
+    and if that is not valid JSON yet, trims back to the last structural comma and retries."""
+    start = text.find("{")
+    if start < 0:
+        return None
+    s = text[start:]
+
+    def scan(segment):
+        stack = []
+        in_str = False
+        esc = False
+        commas = []
+        for i, ch in enumerate(segment):
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch in ("{", "["):
+                stack.append(ch)
+            elif ch in ("}", "]"):
+                if stack:
+                    stack.pop()
+            elif ch == ",":
+                commas.append(i)
+        return stack, in_str, esc, commas
+
+    def close_segment(segment):
+        stack, in_str, esc, _ = scan(segment)
+        out = segment.rstrip()
+        if in_str:
+            if esc:
+                out = out[:-1]
+            out += '"'
+            stack, _, _, _ = scan(out)
+        out = out.rstrip()
+        while out.endswith(","):
+            out = out[:-1].rstrip()
+            stack, _, _, _ = scan(out)
+        closers = "".join("}" if c == "{" else "]" for c in reversed(stack))
+        return out + closers
+
+    try:
+        data = json.loads(close_segment(s), strict=False)
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    _, _, _, commas = scan(s)
+    for cut in reversed(commas[-96:]):
+        try:
+            data = json.loads(close_segment(s[:cut]), strict=False)
+        except Exception:
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
 def _parse_brief_json(raw, prompt_number):
-    data = extract_first_json_object(raw.strip())
-    if data is None:
+    text = raw.strip()
+    data = extract_first_json_object(text)
+    if not isinstance(data, dict) or not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
+        data = _salvage_truncated_json(text)
+    if not isinstance(data, dict) or not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
         raise ValueError("The magic prompt returned no valid JSON (brief pass, prompt #{}), try another seed or a higher max_length: {}".format(prompt_number, raw[:500]))
     return data["prompt"]
 
 
 def _parse_caption_json(raw, prompt_number):
-    caption = extract_first_json_object(raw.strip())
-    if caption is None:
+    text = raw.strip()
+    caption = extract_first_json_object(text)
+    if not isinstance(caption, dict) or not any(k in caption for k in ("compositional_deconstruction", "high_level_description")):
+        caption = _salvage_truncated_json(text)
+    if not isinstance(caption, dict) or not any(k in caption for k in ("compositional_deconstruction", "high_level_description")):
         raise ValueError("The magic prompt returned no valid JSON (caption pass, prompt #{}), try another seed or a higher max_length: {}".format(prompt_number, raw[:500]))
     caption.pop("aspect_ratio", None)
     composition = caption.get("compositional_deconstruction", {})
@@ -534,7 +605,7 @@ def _parse_caption_json(raw, prompt_number):
 class _ContinuousSlot:
     __slots__ = (
         "row", "prompt_idx", "prompt_number", "seed", "stage", "generated", "pending_token",
-        "generator", "active", "caption_text", "ids", "brief_len", "caption_len", "brief_text", "prompt_len",
+        "generator", "active", "caption_text", "ids", "brief_len", "caption_len", "brief_text", "prompt_len", "attempts",
     )
 
     def __init__(self, row):
@@ -553,14 +624,20 @@ class _ContinuousSlot:
         self.caption_len = 0
         self.brief_text = ""
         self.prompt_len = 0
+        self.attempts = 0
 
 
 _PREFILL_GROUP = 8
 
 
 def _generate_continuous(clip, prompts, seeds, width, height, max_length, temperature, top_k, top_p, slots,
-                         progress=None, stats=None, prompt_numbers=None, listener=None, _initial_gen_cap=None, _initial_prompt_cap=None):
-    """Continuous batching over all prompts: a slot immediately starts the next stage or next prompt when it finishes."""
+                         progress=None, stats=None, prompt_numbers=None, listener=None, max_retries=3, _initial_gen_cap=None, _initial_prompt_cap=None):
+    """Continuous batching over all prompts: a slot immediately starts the next stage or next prompt when it finishes.
+
+    If a brief or caption pass ends without parseable JSON, the stage is retried with a fresh derived seed
+    (up to max_retries); after that the brief falls back to the source prompt and the caption falls back to
+    the brief, so one bad generation never aborts the whole batch.
+    """
     total = len(prompts)
     if total == 0:
         return []
@@ -700,14 +777,49 @@ def _generate_continuous(clip, prompts, seeds, width, height, max_length, temper
                 slot.caption_len = 0
                 slot.brief_text = ""
                 slot.prompt_len = len(brief_ids[idx])
+                slot.attempts = 0
+
+            def retry_stage(slot, stage_label, err):
+                if slot.attempts >= max_retries:
+                    return False
+                slot.attempts += 1
+                slot.seed = (int(seeds[slot.prompt_idx]) + slot.attempts * 0x9E3779B97F4A7C15) & 0xffffffffffffffff
+                slot.generated = []
+                slot.pending_token = 0
+                slot.active = False
+                slot.ids = brief_ids[slot.prompt_idx] if slot.stage == 0 else None
+                pending_prefill.append(slot.row)
+                stats["stage_retries"] = stats.get("stage_retries", 0) + 1
+                _stats_log(
+                    f"  RETRY {stage_label} prompt#{slot.prompt_number:04d} | attempt {slot.attempts}/{max_retries}"
+                    f" | new seed={slot.seed} | {str(err)[:180]}"
+                )
+                emit("stage_retry", prompt_index=slot.prompt_idx, prompt_number=slot.prompt_number, stage=stage_label.lower(), attempt=slot.attempts, seed=slot.seed)
+                return True
 
             def finish_stage(slot, now):
                 nonlocal completed, next_prompt
                 raw = clip.decode(slot.generated)
                 t_parse = time.perf_counter()
                 if slot.stage == 0:
-                    brief = _parse_brief_json(raw, slot.prompt_number)
+                    brief = None
+                    err = None
+                    try:
+                        brief = _parse_brief_json(raw, slot.prompt_number)
+                    except ValueError as exc:
+                        err = exc
                     stats["parse_time"] += time.perf_counter() - t_parse
+                    if brief is None:
+                        if retry_stage(slot, "BRIEF", err):
+                            return
+                        brief = prompts[slot.prompt_idx]
+                        stats["brief_fallbacks"] = stats.get("brief_fallbacks", 0) + 1
+                        _stats_log(
+                            f"  FALLBACK BRIEF prompt#{slot.prompt_number:04d} | retries exhausted, using source prompt as brief"
+                            f" | tokens={len(slot.generated)} | {str(err)[:180]}"
+                        )
+                        emit("brief_fallback", prompt_index=slot.prompt_idx, prompt_number=slot.prompt_number, brief=brief)
+                    slot.attempts = 0
                     slot.brief_len = len(slot.generated)
                     stats["brief_tokens_total"] += slot.brief_len
                     stats["tokens_total"] += slot.brief_len
@@ -726,9 +838,25 @@ def _generate_continuous(clip, prompts, seeds, width, height, max_length, temper
                     pending_prefill.append(slot.row)
                     emit("brief_done", prompt_index=slot.prompt_idx, prompt_number=slot.prompt_number, brief=brief, brief_chars=len(brief), brief_tokens=slot.brief_len, now=time.perf_counter())
                     return
-                encoded = _parse_caption_json(raw, slot.prompt_number)
+                encoded = None
+                err = None
+                try:
+                    encoded = _parse_caption_json(raw, slot.prompt_number)
+                except ValueError as exc:
+                    err = exc
                 parse_s = time.perf_counter() - t_parse
                 stats["parse_time"] += parse_s
+                if encoded is None:
+                    if retry_stage(slot, "CAPTION", err):
+                        return
+                    fallback_brief = slot.brief_text or prompts[slot.prompt_idx]
+                    encoded = json.dumps({"aspect_ratio": ratio, "prompt": fallback_brief}, ensure_ascii=False, separators=(",", ":"))
+                    stats["caption_fallbacks"] = stats.get("caption_fallbacks", 0) + 1
+                    _stats_log(
+                        f"  FALLBACK CAPTION prompt#{slot.prompt_number:04d} | retries exhausted, saving brief as caption"
+                        f" | tokens={len(slot.generated)} | {str(err)[:180]}"
+                    )
+                    emit("caption_fallback", prompt_index=slot.prompt_idx, prompt_number=slot.prompt_number, caption=encoded)
                 slot.caption_len = len(slot.generated)
                 stats["caption_tokens_total"] += slot.caption_len
                 stats["tokens_total"] += slot.caption_len
