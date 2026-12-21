@@ -28,6 +28,16 @@ Restart ComfyUI after installation or an update.
 
 - `Face Pose (MP FaceMesh) (CRT)`
 
+### CRT/3D/GNM (7)
+
+- `GNM Model Loader (CRT)`
+- `GNM Landmarks (GLR) (CRT)`
+- `GNM 3D Mesh Predict (GMR) (CRT)`
+- `GNM 3D Fitter (JAX) (CRT)`
+- `GNM OpenXR Blendshapes (CRT)`
+- `GNM Export & Pose (CRT)`
+- `GNM Face Mocap (All-in-One) (CRT)`
+
 ### CRT/Audio (8)
 
 - `Audio Frame Adjuster (CRT)`

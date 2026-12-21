@@ -1,7 +1,7 @@
 """
 @author: CRT
 @title: CRT-Nodes
-@version: 2.27.4
+@version: 2.28.0
 @project: "https://github.com/PGCRT/CRT-Nodes",
 @description: Set of nodes for ComfyUI
 https://discord.gg/8wYS9MBQqp
@@ -248,6 +248,16 @@ if True:
         from .py.Face_Pose_MP_FaceMesh import CRT_FacePoseMPFaceMesh
     except Exception as e:
         print(f"[CRT-Nodes] Warning: Face Pose (MP FaceMesh) node unavailable: {e}")
+
+    CRT_GNM_NODE_CLASS_MAPPINGS = {}
+    CRT_GNM_NODE_DISPLAY_NAME_MAPPINGS = {}
+    try:
+        from .py.GNM_Face_Mocap import (
+            NODE_CLASS_MAPPINGS as CRT_GNM_NODE_CLASS_MAPPINGS,
+            NODE_DISPLAY_NAME_MAPPINGS as CRT_GNM_NODE_DISPLAY_NAME_MAPPINGS,
+        )
+    except Exception as e:
+        print(f"[CRT-Nodes] Warning: GNM 3D Face Mocap nodes unavailable: {e}")
 
     try:
         comfy_dir = os.path.dirname(folder_paths.__file__)
@@ -561,6 +571,10 @@ if CRT_FacePoseMPFaceMesh is not None:
     NODE_DISPLAY_NAME_MAPPINGS["CRT_FacePoseMPFaceMesh"] = (
         "Face Pose (MP FaceMesh) (CRT)"
     )
+
+if CRT_GNM_NODE_CLASS_MAPPINGS:
+    NODE_CLASS_MAPPINGS.update(CRT_GNM_NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(CRT_GNM_NODE_DISPLAY_NAME_MAPPINGS)
 
 # Filter out None values from mappings
 NODE_CLASS_MAPPINGS = {k: v for k, v in NODE_CLASS_MAPPINGS.items() if v is not None}

@@ -19,3 +19,14 @@ sentencepiece>=0.1.99
 timm>=0.9
 transformers>=4.48.3
 tqdm>=4.66
+ai-edge-litert
+jax
+optax>=0.2.4
+chex
+etils
+immutabledict
+jaxtyping
+typeguard==2.13.3
+opt-einsum
+pygltflib
+rtree
