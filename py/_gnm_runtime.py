@@ -632,6 +632,190 @@ def apply_openxr_postprocessors(
     return out
 
 
+def enhance_openxr_blinks_from_glr(
+    oxr: np.ndarray,
+    oxr_names: list[str],
+    fit: GNMFitData,
+    bundle: GNMModelBundle | None,
+) -> tuple[np.ndarray, bool]:
+    """Calibrate OpenXR eyes_closed_l/r directly from GLR's 2D eyelid landmarks
+    and de-spike eyes_look_down_l/r during blinks (for feed-forward GMR fits)."""
+    out = np.asarray(oxr, dtype=np.float32).copy()
+    if (
+        fit.landmarks_data is None
+        or fit.landmarks_data.landmarks_2d is None
+        or len(out) < 3
+        or bundle is None
+        or fit.stage == "fitter"
+    ):
+        return out, False
+
+    try:
+        gnm_shape = fit.gnm_shape or bundle.ensure_shape()
+        oxr_shape = bundle.ensure_openxr_shape()
+    except Exception as exc:
+        print(f"[{TAG}] GLR blink calibration skipped (shape load failed): {exc}")
+        return out, False
+
+    if gnm_shape is None or oxr_shape is None:
+        return out, False
+
+    names_low = [n.lower() for n in oxr_names]
+    basis_names_low = [n.lower() for n in oxr_shape.expression_names]
+    lm_idx = np.asarray(fit.landmarks_data.landmark_indices, dtype=np.int64)
+    pts = np.asarray(fit.landmarks_data.landmarks_2d, dtype=np.float64)
+    K = len(out)
+    if pts.shape[0] != K or lm_idx.ndim != 1 or len(lm_idx) == 0:
+        return out, False
+
+    rest_v = np.asarray(
+        gnm_shape.vertex_positions_bind_pose(
+            np.zeros(gnm_shape.identity_dim, dtype=np.float32),
+            np.zeros(gnm_shape.expression_dim, dtype=np.float32),
+        ),
+        dtype=np.float64,
+    )
+    lm_v = rest_v[lm_idx]
+    basis = np.asarray(oxr_shape.expression_basis, dtype=np.float64)
+
+    # Mild head-pitch compensation from neck + head rotvecs
+    rot_sum = np.asarray(fit.rotations[:, 0, :], dtype=np.float64) + np.asarray(
+        fit.rotations[:, 1, :], dtype=np.float64
+    )
+    pitch_rad = rot_sum[:, 0]
+    cos_p = np.clip(np.cos(pitch_rad), 0.72, 1.0)
+
+    calibrated_any = False
+    for s in ("l", "r"):
+        ec_name = f"eyes_closed_{s}"
+        ed_name = f"eyes_look_down_{s}"
+        if ec_name not in names_low or ec_name not in basis_names_low:
+            continue
+        idx_ec = names_low.index(ec_name)
+        idx_ed = names_low.index(ed_name) if ed_name in names_low else -1
+        ec_basis = basis[basis_names_low.index(ec_name)]
+        lm_ec_mag = np.linalg.norm(ec_basis[lm_idx], axis=-1)
+
+        side_mask = (lm_v[:, 0] > 0.0) if s == "l" else (lm_v[:, 0] < 0.0)
+        if not np.any(side_mask):
+            continue
+        side_slots = np.where(side_mask)[0]
+        u_peak = int(side_slots[int(np.argmax(lm_ec_mag[side_slots]))])
+        peak_mag = float(lm_ec_mag[u_peak])
+        if peak_mag < 0.003:
+            continue
+        u_peak_x = float(lm_v[u_peak, 0])
+
+        u_cands = [
+            int(sl)
+            for sl in side_slots
+            if abs(float(lm_v[sl, 0]) - u_peak_x) < 0.006
+            and float(lm_ec_mag[sl]) > 0.65 * peak_mag
+        ]
+        u_cands = sorted(u_cands, key=lambda sl: -float(lm_ec_mag[sl]))[:3]
+        u_slots = sorted(u_cands, key=lambda sl: float(lm_v[sl, 0]))
+
+        pairs: list[tuple[int, int]] = []
+        for u in u_slots:
+            ux, uy, uz = float(lm_v[u, 0]), float(lm_v[u, 1]), float(lm_v[u, 2])
+            lo_cands = [
+                int(sl)
+                for sl in side_slots
+                if abs(float(lm_v[sl, 0]) - ux) < 0.004
+                and 0.004 < (uy - float(lm_v[sl, 1])) < 0.016
+                and abs(float(lm_v[sl, 2]) - uz) < 0.008
+                and float(lm_ec_mag[sl]) < 0.002
+            ]
+            if not lo_cands:
+                continue
+            lo = min(
+                lo_cands,
+                key=lambda sl: abs(float(lm_v[sl, 0]) - ux)
+                + abs((uy - float(lm_v[sl, 1])) - 0.010),
+            )
+            pairs.append((u, lo))
+
+        if not pairs:
+            continue
+
+        mid_y = float(np.mean([0.5 * (lm_v[u, 1] + lm_v[lo, 1]) for u, lo in pairs]))
+        uz_ref = float(np.mean([lm_v[u, 2] for u, _ in pairs]))
+        corner_cands = [
+            int(sl)
+            for sl in side_slots
+            if abs(float(lm_v[sl, 1]) - mid_y) < 0.006
+            and abs(float(lm_v[sl, 2]) - uz_ref) < 0.012
+        ]
+        if len(corner_cands) < 2:
+            continue
+        in_s = min(corner_cands, key=lambda sl: abs(float(lm_v[sl, 0])))
+        out_s = max(corner_cands, key=lambda sl: abs(float(lm_v[sl, 0])))
+        if in_s == out_s:
+            continue
+
+        d_open_3d = float(
+            np.mean([np.linalg.norm(rest_v[lm_idx[u]] - rest_v[lm_idx[lo]]) for u, lo in pairs])
+        )
+        d_closed_3d = float(
+            np.mean(
+                [
+                    np.linalg.norm(
+                        (rest_v[lm_idx[u]] + ec_basis[lm_idx[u]])
+                        - (rest_v[lm_idx[lo]] + ec_basis[lm_idx[lo]])
+                    )
+                    for u, lo in pairs
+                ]
+            )
+        )
+        closed_frac = float(np.clip(d_closed_3d / max(d_open_3d, 1e-4), 0.25, 0.55))
+
+        h_px = np.mean(
+            [np.linalg.norm(pts[:, u] - pts[:, lo], axis=-1) for u, lo in pairs],
+            axis=0,
+        )
+        w_px = np.maximum(np.linalg.norm(pts[:, out_s] - pts[:, in_s], axis=-1), 1.0)
+        ear = h_px / w_px
+        ear_c = ear / cos_p
+
+        valid = np.asarray(fit.detected, dtype=bool) & np.isfinite(ear_c) & (w_px > 4.0)
+        if int(valid.sum()) < 3:
+            continue
+
+        ear_open = max(0.06, float(np.percentile(ear_c[valid], 60.0)))
+        ear_closed = ear_open * max(closed_frac, 0.34)
+        raw_b = np.clip((ear_open - ear_c) / max(ear_open - ear_closed, 1e-4), 0.0, 1.0)
+        blink_glr = np.clip((raw_b - 0.20) / 0.72, 0.0, 1.0)
+        blink_glr = np.where(valid, blink_glr, 0.0)
+
+        gmr_ec = out[:, idx_ec].astype(np.float64)
+        gmr_base = float(np.percentile(gmr_ec[valid], 20.0))
+        gmr_ec_clean = np.clip(
+            (gmr_ec - gmr_base - 0.04) / max(1.0 - gmr_base - 0.04, 0.35),
+            0.0,
+            1.0,
+        )
+        ec_final = np.maximum(gmr_ec_clean, blink_glr)
+        out[:, idx_ec] = np.clip(ec_final, 0.0, 1.0).astype(np.float32)
+
+        if idx_ed >= 0:
+            ed_clean = out[:, idx_ed].astype(np.float64).copy()
+            bmask = blink_glr > 0.25
+            if np.any(bmask):
+                bmask_d = bmask.copy()
+                if K > 1:
+                    bmask_d[1:] |= bmask[:-1]
+                    bmask_d[:-1] |= bmask[1:]
+                good_idx = np.flatnonzero(~bmask_d & valid)
+                bad_idx = np.flatnonzero(bmask_d)
+                if len(good_idx) >= 1 and len(bad_idx) >= 1:
+                    ed_clean[bad_idx] = np.interp(bad_idx, good_idx, ed_clean[good_idx])
+            out[:, idx_ed] = np.clip(ed_clean, 0.0, 1.0).astype(np.float32)
+
+        calibrated_any = True
+
+    return out, calibrated_any
+
+
 def release_gnm_cache() -> None:
     """Clear all cached GNM models and free RAM/VRAM."""
     with _CACHE_LOCK:
@@ -2685,8 +2869,10 @@ def export_gnm_glb(
         mw = np.asarray(morph_weights, dtype=np.float64).copy()
         for col_i, tname in enumerate(target_names):
             tl = tname.lower()
-            if "eyes_closed" in tl or "upper_lid" in tl or "lid_tightener" in tl:
-                mw[:, col_i] = _gauss_1d(mw[:, col_i], 0.55)
+            if "eyes_closed" in tl:
+                mw[:, col_i] = _gauss_1d(mw[:, col_i], 0.25)
+            elif "upper_lid" in tl or "lid_tightener" in tl:
+                mw[:, col_i] = _gauss_1d(mw[:, col_i], 0.45)
             elif "eyes_look" in tl:
                 mw[:, col_i] = _gauss_1d(mw[:, col_i], 0.75)
             elif any(tok in tl for tok in ("lip", "jaw", "mouth", "tongue", "chin")):
@@ -2782,6 +2968,7 @@ def export_gnm_glb(
         extras["gnm_openxr"] = {
             "blendshape_names": list(fit.openxr_names),
             "postprocessed": bool(fit.openxr_postprocessed),
+            "glr_blink_calibrated": bool((fit.extra_meta or {}).get("glr_blink_calibrated", False)),
         }
 
     gltf = {

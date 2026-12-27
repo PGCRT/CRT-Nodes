@@ -465,6 +465,7 @@ class CRT_FacePoseMPFaceMesh:
     RETURN_TYPES = ("IMAGE", "STRING", "STRING", "FLOAT", "INT")
     RETURN_NAMES = ("pose_overlay", "pose_json", "pose_csv", "detection_ratio", "frames_processed")
     FUNCTION = "detect_face_pose"
+    OUTPUT_NODE = True
     CATEGORY = "CRT/3D/Face"
 
     # -- source iteration -------------------------------------------------

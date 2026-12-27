@@ -716,6 +716,9 @@ class CRT_GNMOpenXRBlendshapes:
             left_eye_rotation=left_eye,
             right_eye_rotation=right_eye,
         )
+        raw_oxr, blink_cal = rt.enhance_openxr_blinks_from_glr(
+            raw_oxr, list(mapper.output_names), gnm_fit, gnm_models
+        )
         post_on = bool(selective_smoothing or tongue_postprocessor or eye_wink_postprocessor)
         final_oxr = (
             rt.apply_openxr_postprocessors(
@@ -730,11 +733,14 @@ class CRT_GNMOpenXRBlendshapes:
             if post_on
             else raw_oxr
         )
+        new_meta = dict(gnm_fit.extra_meta or {})
+        new_meta["glr_blink_calibrated"] = bool(blink_cal)
         enriched = dataclasses.replace(
             gnm_fit,
             openxr_blendshapes=final_oxr,
             openxr_names=mapper.output_names,
             openxr_postprocessed=post_on,
+            extra_meta=new_meta,
         )
         return (
             enriched,
@@ -864,6 +870,7 @@ class CRT_GNMExportAndPose:
         "glb_path",
     )
     FUNCTION = "export_and_pose"
+    OUTPUT_NODE = True
     CATEGORY = CATEGORY
 
     def export_and_pose(
@@ -1117,6 +1124,7 @@ class CRT_GNMFaceMocap:
         "gnm_fit",
     )
     FUNCTION = "run_mocap"
+    OUTPUT_NODE = True
     CATEGORY = CATEGORY
 
     def run_mocap(
@@ -1180,7 +1188,7 @@ class CRT_GNMFaceMocap:
                 image_size=img_size,
                 fps=fps,
                 detector_mode=detector_mode,
-                refinement_steps=(0 if pipeline_mode == "glr_gmr" else 1),
+                refinement_steps=1,
                 progress_cb=_make_comfy_progress_cb(),
             )
 
@@ -1212,13 +1220,19 @@ class CRT_GNMFaceMocap:
                     left_eye_rotation=fit.rotations[:, 2, :],
                     right_eye_rotation=fit.rotations[:, 3, :],
                 )
+                oxr, blink_cal = rt.enhance_openxr_blinks_from_glr(
+                    oxr, list(mapper.output_names), fit, bundle
+                )
                 if openxr_postprocess:
                     oxr = rt.apply_openxr_postprocessors(oxr, valid_mask=fit.detected)
+                new_meta = dict(fit.extra_meta or {})
+                new_meta["glr_blink_calibrated"] = bool(blink_cal)
                 fit = dataclasses.replace(
                     fit,
                     openxr_blendshapes=oxr,
                     openxr_names=mapper.output_names,
                     openxr_postprocessed=bool(openxr_postprocess),
+                    extra_meta=new_meta,
                 )
 
             overlay, pose_json, pose_csv, bs_csv, ratio, total = (
