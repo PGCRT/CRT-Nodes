@@ -352,6 +352,10 @@ Restart ComfyUI after installation or an update.
 - `MiniMax H3 US Models Pipe (CRT)`
 - `MiniMax H3 US Models Pipe CNET (CRT)`
 
+## Model credits & licences
+
+- **YuE2-RS-FTW-4.6B** by [Ruach Studio](https://github.com/igrbible/Ruach_Studio), grown from m-a-p's YuE2-3B: weights at [goldhub/YuE2-RS-FTW-4.6B](https://huggingface.co/goldhub/YuE2-RS-FTW-4.6B), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial. Place the weights in `ComfyUI/models/checkpoints/YuE2-RS-FTW-4.6B` and select the local 4.6B model option in the YuE node.
+
 ## Links
 
 - Repository: [PGCRT/CRT-Nodes](https://github.com/PGCRT/CRT-Nodes)

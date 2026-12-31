@@ -96,14 +96,15 @@ const CSS_STYLES_YUE_UI = `
 }
 .yue-tab-btn.active { background: rgba(139, 92, 246, 0.15); border-color: var(--yue-primary); color: var(--yue-primary); }
 
-.yue-tab-content { display: none; flex-direction: column; gap: 10px; }
+.yue-tab-content { display: none; flex-direction: column; gap: 10px; min-width: 0; }
 .yue-tab-content.active { display: flex; flex: 1; min-height: 0; }
 
 .yue-section {
     background: rgba(0, 0, 0, 0.3); border: 1px solid var(--yue-border);
     border-radius: 12px; padding: 12px;
     display: flex; flex-direction: column; gap: 8px;
-    flex: 1; min-height: 0; box-sizing: border-box; overflow-y: auto;
+    flex: 1; min-height: 0; min-width: 0; box-sizing: border-box;
+    overflow-y: auto; overflow-x: hidden;
 }
 #tab-gen .yue-section { display: flex; flex-direction: column; }
 #tab-settings .yue-section > .yue-sec { flex: 0 0 auto; }
@@ -116,20 +117,21 @@ const CSS_STYLES_YUE_UI = `
 .yue-textarea:focus { border-color: var(--yue-primary); }
 .yue-textarea:disabled { opacity: 0.5; border-style: dashed; font-style: italic; }
 
-.yue-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.yue-input-group { display: flex; flex-direction: column; gap: 4px; }
-.yue-input-group.full { grid-column: span 2; }
-.yue-label { font-family: var(--yue-font); font-size: 11px; font-weight: 500; color: var(--yue-text-dim); text-transform: uppercase; letter-spacing: 0.03em; }
+.yue-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; min-width: 0; }
+.yue-input-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.yue-input-group.full { grid-column: 1 / -1; }
+.yue-label { font-family: var(--yue-font); font-size: 11px; font-weight: 500; color: var(--yue-text-dim); text-transform: uppercase; letter-spacing: 0.03em; min-width: 0; }
 .yue-input, .yue-select {
     background: rgba(0,0,0,0.4); border: 1px solid var(--yue-border);
     border-radius: 6px; padding: 6px; color: white; font-family: var(--yue-font); font-size: 12px; outline: none;
+    width: 100%; min-width: 0; box-sizing: border-box; text-overflow: ellipsis;
 }
 .yue-select option {
     background: #000; color: white;
 }
 
 /* Sliders */
-.yue-slider-row { display: flex; align-items: center; gap: 8px; }
+.yue-slider-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .yue-slider { flex: 1; height: 4px; background: #333; -webkit-appearance: none; border-radius: 2px; }
 .yue-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; background: var(--yue-primary); border-radius: 50%; cursor: pointer; }
 .yue-val { font-family: var(--yue-font-digital); font-size: 11px; color: var(--yue-primary); width: 42px; text-align: right; }
@@ -144,7 +146,7 @@ const CSS_STYLES_YUE_UI = `
 .yue-sec.open .yue-sec-arrow { transform: rotate(90deg); color: var(--yue-primary); }
 .yue-sec-title { font-family: var(--yue-font); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--yue-text-dim); }
 .yue-sec.open .yue-sec-title { color: var(--yue-primary); }
-.yue-sec-body { display: none; flex-direction: column; gap: 10px; padding: 2px 10px 10px 10px; }
+.yue-sec-body { display: none; flex-direction: column; gap: 10px; padding: 2px 10px 10px 10px; min-width: 0; }
 .yue-sec.open .yue-sec-body { display: flex; }
 .yue-sec.open { border-color: var(--yue-primary); background: rgba(139, 92, 246, 0.07); box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.25) inset; }
 .yue-gated { opacity: 0.35; pointer-events: none; }
@@ -234,8 +236,10 @@ class YuEPreviewUI {
         this.isPlaying = false;
         this.isLooping = false;
         this.autoPreview = true;
-        this.autoGenerate = true;
+        this.autoGenerate = false;
         this.isGenerating = false;
+        this.isQueued = false;
+        this.destroyed = false;
         this.currentTime = 0;
         this.duration = 0;
         this.volume = 0.8;
@@ -289,6 +293,7 @@ class YuEPreviewUI {
 
         this.resetState = () => {
             this.isGenerating = false;
+            this.isQueued = false;
             this.setStatus('ready');
             if (this.dom && this.dom.genBtn) {
                 this.dom.genBtn.disabled = false;
@@ -319,10 +324,11 @@ class YuEPreviewUI {
     }
 
     scheduleGenerate() {
-        if (!this.autoGenerate || this.isGenerating) return;
+        if (!this.autoGenerate || this.isGenerating || this.isQueued) return;
         clearTimeout(this.genTimer);
         this.genTimer = setTimeout(() => {
-            if (!this.autoGenerate || this.isGenerating) return;
+            if (this.destroyed || !this.autoGenerate || this.isGenerating || this.isQueued) return;
+            this.isQueued = true;
             this.setGeneratingState();
             app.queuePrompt(0, 1);
         }, 1500);
@@ -458,8 +464,8 @@ class YuEPreviewUI {
                                 <div class="yue-input-group">
                                     <label class="yue-label">Backend (AR)</label>
                                     <select class="yue-select" id="in-backend">
-                                        <option value="torch">torch</option>
                                         <option value="torch-eager">torch-eager</option>
+                                        <option value="torch">torch (compat / eager)</option>
                                         <option value="vllm">vllm</option>
                                     </select>
                                 </div>
@@ -634,7 +640,7 @@ class YuEPreviewUI {
                             <div class="yue-auto-dot"></div>
                             <span class="yue-auto-label">Auto</span>
                         </div>
-                        <div class="yue-auto-switch active" id="btn-auto-gen" title="Auto-queue after control changes">
+                        <div class="yue-auto-switch" id="btn-auto-gen" title="Auto-queue after creative control changes">
                             <div class="yue-auto-dot"></div>
                             <span class="yue-auto-label">AutoGen</span>
                         </div>
@@ -736,7 +742,9 @@ class YuEPreviewUI {
         this.dom.autoGenSwitch.addEventListener('click', () => {
             this.autoGenerate = !this.autoGenerate;
             this.dom.autoGenSwitch.classList.toggle('active', this.autoGenerate);
-            if (this.autoGenerate) this.scheduleGenerate();
+            if (!this.autoGenerate) {
+                clearTimeout(this.genTimer);
+            }
         });
 
         this.dom.vol.addEventListener('input', (e) => {
@@ -756,27 +764,32 @@ class YuEPreviewUI {
             if (e.target.value) this.loadRun(e.target.value);
         });
 
+        this._onDocMouseMove = (e) => { if (this.isDraggingProgress) this.seekToPosition(e); };
+        this._onDocMouseUp = () => { this.isDraggingProgress = false; };
         this.dom.waveBox.addEventListener('mousedown', (e) => {
             this.isDraggingProgress = true;
             this.seekToPosition(e);
         });
-        document.addEventListener('mousemove', (e) => { if (this.isDraggingProgress) this.seekToPosition(e); });
-        document.addEventListener('mouseup', () => this.isDraggingProgress = false);
+        document.addEventListener('mousemove', this._onDocMouseMove);
+        document.addEventListener('mouseup', this._onDocMouseUp);
 
+        // Creative controls may auto-queue when AutoGen is explicitly enabled.
+        // Model/runtime/cache controls never do: switching a model must not start
+        // a generation by itself.
         this.bindInput('lyrics', this.dom.lyrics);
         this.bindInput('style', this.dom.style);
-        this.bindInput('model', this.dom.model, 'change');
-        this.bindInput('vae', this.dom.vae, 'change');
+        this.bindInput('model', this.dom.model, 'change', false);
+        this.bindInput('vae', this.dom.vae, 'change', false);
         this.bindInput('cot', this.dom.cot, 'change');
         this.bindSlider('cfg_scale', this.dom.cfg, this.dom.valCfg);
         this.bindSlider('ode_steps', this.dom.ode, this.dom.valOde);
         this.bindSlider('max_length_seconds', this.dom.maxlen, this.dom.valMaxlen);
-        this.bindSlider('vae_core_frames', this.dom.vaeframes, this.dom.valVaeframes);
-        this.bindSlider('memory_budget_gib', this.dom.mem, this.dom.valMem);
-        this.bindInput('attention', this.dom.attn, 'change');
-        this.bindInput('backend', this.dom.backend, 'change');
-        this.bindInput('quantization', this.dom.quant, 'change');
-        this.bindInput('unload_model_before_vae', this.dom.unload, 'change');
+        this.bindSlider('vae_core_frames', this.dom.vaeframes, this.dom.valVaeframes, false);
+        this.bindSlider('memory_budget_gib', this.dom.mem, this.dom.valMem, false);
+        this.bindInput('attention', this.dom.attn, 'change', false);
+        this.bindInput('backend', this.dom.backend, 'change', false);
+        this.bindInput('quantization', this.dom.quant, 'change', false);
+        this.bindInput('unload_model_before_vae', this.dom.unload, 'change', false);
         this.bindSlider('temperature', this.dom.temp, this.dom.valTemp);
         this.bindSlider('top_p', this.dom.topp, this.dom.valTopp);
         this.bindSlider('top_k', this.dom.topk, this.dom.valTopk);
@@ -786,9 +799,9 @@ class YuEPreviewUI {
         this.bindSlider('abc_max_tokens', this.dom.abctok, this.dom.valAbctok);
         this.bindCheckbox('override_sampling', this.dom.ovr);
         this.dom.ovr.addEventListener('change', () => this.updateSamplingGate());
-        this.bindCheckbox('offload_ar', this.dom.offload);
-        this.bindCheckbox('auto_download', this.dom.auto);
-        this.bindCheckbox('offload_after_run', this.dom.offloadRun);
+        this.bindCheckbox('offload_ar', this.dom.offload, false);
+        this.bindCheckbox('auto_download', this.dom.auto, false);
+        this.bindCheckbox('offload_after_run', this.dom.offloadRun, false);
         this.bindCheckbox('save_output', this.dom.save, false);
         this.bindInput('save_path', this.dom.path, 'input', false);
 
@@ -999,8 +1012,12 @@ class YuEPreviewUI {
 
         const syncSel = (name, dom) => {
             const w = this.node.widgets.find(x => x.name === name);
-            if (w && dom.value !== w.value) dom.value = w.value;
+            if (w && document.activeElement !== dom && dom.value !== String(w.value)) {
+                dom.value = w.value;
+            }
         };
+        syncSel('model', this.dom.model);
+        syncSel('vae', this.dom.vae);
         syncSel('cot', this.dom.cot);
         syncSel('attention', this.dom.attn);
         syncSel('backend', this.dom.backend);
@@ -1020,14 +1037,19 @@ class YuEPreviewUI {
             this.dom.seedCtrl.value = wC.value;
         }
 
-        const wSave = this.node.widgets.find(x => x.name === 'save_output');
-        if (wSave) this.dom.save.checked = wSave.value;
+        const syncCheck = (name, dom) => {
+            const w = this.node.widgets.find(x => x.name === name);
+            if (w && dom.checked !== Boolean(w.value)) dom.checked = Boolean(w.value);
+        };
+        syncCheck('save_output', this.dom.save);
+        syncCheck('override_sampling', this.dom.ovr);
+        syncCheck('offload_ar', this.dom.offload);
+        syncCheck('auto_download', this.dom.auto);
+        syncCheck('offload_after_run', this.dom.offloadRun);
 
         const wPath = this.node.widgets.find(x => x.name === 'save_path');
         if (wPath && document.activeElement !== this.dom.path) this.dom.path.value = wPath.value;
 
-        const wOvr = this.node.widgets.find(x => x.name === 'override_sampling');
-        if (wOvr) this.dom.ovr.checked = Boolean(wOvr.value);
         this.updateSamplingGate();
     }
 
@@ -1063,12 +1085,16 @@ class YuEPreviewUI {
             if (!this.isPlaying) return;
             const inBuf = e.inputBuffer;
             const n = inBuf.length;
-            let sumSq = 0;
+            if (!n) return;
+            // BS.1770 sums channel mean-square powers (not channels*mean).
+            let channelPower = 0;
             for (let c = 0; c < inBuf.numberOfChannels; c++) {
                 const data = inBuf.getChannelData(c);
+                let sumSq = 0;
                 for (let i = 0; i < n; i++) sumSq += data[i] * data[i];
+                channelPower += sumSq / n;
             }
-            this.lufsSumSq += sumSq;
+            this.lufsSumSq += channelPower * n;
             this.lufsSamples += n;
             const meanSq = this.lufsSumSq / this.lufsSamples;
             if (meanSq > 0) this.lufsValue = -0.691 + 10 * Math.log10(meanSq);
@@ -1089,22 +1115,32 @@ class YuEPreviewUI {
         this.isPlaying ? this.pausePlayback() : this.startPlayback();
     }
 
+    _disposeSource() {
+        if (!this.sourceNode) return;
+        const old = this.sourceNode;
+        this.sourceNode = null;
+        old.onended = null;
+        try { old.stop(); } catch (e) {}
+        try { old.disconnect(); } catch (e) {}
+    }
+
     startPlayback() {
         if (!this.generatedAudioBuffer) return;
-        if (this.sourceNode) this.sourceNode.stop();
+        this._disposeSource();
         if (this.audioContext.state === 'suspended') this.audioContext.resume();
 
         // A fresh start (or loop/seek to the top) restarts LUFS monitoring;
         // resuming from a paused position keeps accumulating.
         if (this.currentTime <= 0.01) this.resetLufs();
 
-        this.sourceNode = this.audioContext.createBufferSource();
-        this.sourceNode.buffer = this.generatedAudioBuffer;
-        this.sourceNode.connect(this.gainNode);
-        if (this.lufsHighShelf) this.sourceNode.connect(this.lufsHighShelf);
+        const source = this.audioContext.createBufferSource();
+        this.sourceNode = source;
+        source.buffer = this.generatedAudioBuffer;
+        source.connect(this.gainNode);
+        if (this.lufsHighShelf) source.connect(this.lufsHighShelf);
         this.gainNode.gain.value = this.volume;
 
-        this.sourceNode.start(0, this.currentTime);
+        source.start(0, this.currentTime);
         this.startTime = this.audioContext.currentTime - this.currentTime;
         this.isPlaying = true;
 
@@ -1112,24 +1148,23 @@ class YuEPreviewUI {
         this.dom.playBtn.classList.add('playing');
         this.setStatus('playing');
 
-        this.sourceNode.onended = () => {
-            if (this.isPlaying) {
-                if (this.isLooping) {
-                    this.currentTime = 0;
-                    this.startPlayback();
-                } else if (this.currentTime >= this.duration - 0.1) {
-                    this.stopPlayback();
-                }
+        source.onended = () => {
+            if (this.sourceNode !== source || !this.isPlaying) return;
+            if (this.isLooping) {
+                this.currentTime = 0;
+                this.startPlayback();
+            } else if (this.currentTime >= this.duration - 0.1) {
+                this.stopPlayback();
             }
         };
         this.updateVis();
     }
 
     pausePlayback() {
-        if (this.sourceNode) {
-            try { this.sourceNode.stop(); } catch (e) {}
-            this.currentTime = this.audioContext.currentTime - this.startTime;
+        if (this.isPlaying) {
+            this.currentTime = Math.min(this.duration, Math.max(0, this.audioContext.currentTime - this.startTime));
         }
+        this._disposeSource();
         this.isPlaying = false;
         this.dom.playBtn.innerHTML = '▶';
         this.dom.playBtn.classList.remove('playing');
@@ -1138,11 +1173,7 @@ class YuEPreviewUI {
     }
 
     stopPlayback() {
-        if (this.sourceNode) {
-            try { this.sourceNode.stop(); } catch (e) {}
-            this.sourceNode.disconnect();
-            this.sourceNode = null;
-        }
+        this._disposeSource();
         this.isPlaying = false;
         this.currentTime = 0;
         this.dom.playBtn.innerHTML = '▶';
@@ -1164,7 +1195,7 @@ class YuEPreviewUI {
 
     updateVis() {
         if (!this.isPlaying) return;
-        this.currentTime = this.audioContext.currentTime - this.startTime;
+        this.currentTime = Math.min(this.duration, Math.max(0, this.audioContext.currentTime - this.startTime));
         this.updateProgress();
         this.dom.lufs.textContent = this.lufsValue != null ? this.lufsValue.toFixed(1) + " LUFS" : "--";
         this.raf = requestAnimationFrame(() => this.updateVis());
@@ -1172,13 +1203,15 @@ class YuEPreviewUI {
 
     updateProgress() {
         const fmt = (s) => {
-            const m = Math.floor(s / 60);
-            const sc = Math.floor(s % 60);
+            const safe = Math.max(0, Number.isFinite(s) ? s : 0);
+            const m = Math.floor(safe / 60);
+            const sc = Math.floor(safe % 60);
             return `${m}:${sc.toString().padStart(2, '0')}`;
         };
         this.dom.time.textContent = `${fmt(this.currentTime)} / ${fmt(this.duration)}`;
         if (this.duration > 0) {
-            this.dom.progress.style.width = ((this.currentTime / this.duration) * 100) + '%';
+            const pct = Math.max(0, Math.min(100, (this.currentTime / this.duration) * 100));
+            this.dom.progress.style.width = pct + '%';
         }
     }
 
@@ -1190,7 +1223,9 @@ class YuEPreviewUI {
 
     async loadGeneratedAudio(audioInfo, metrics) {
         try {
+            this.stopPlayback();
             this.isGenerating = false;
+            this.isQueued = false;
             this.setStatus('ready');
             this.dom.genBtn.disabled = false;
             this.dom.genBtn.classList.remove('generating');
@@ -1255,9 +1290,14 @@ class YuEPreviewUI {
     }
 
     destroy() {
-        this.stopPlayback();
+        this.destroyed = true;
+        this.isQueued = false;
+        if (this.dom) this.stopPlayback();
         clearInterval(this.syncInterval);
         clearTimeout(this.genTimer);
+        if (this._onDocMouseMove) document.removeEventListener('mousemove', this._onDocMouseMove);
+        if (this._onDocMouseUp) document.removeEventListener('mouseup', this._onDocMouseUp);
+        this._onDocMouseMove = this._onDocMouseUp = null;
         if (this.lufsProcessor) {
             this.lufsProcessor.onaudioprocess = null;
             try { this.lufsProcessor.disconnect(); } catch (e) {}
@@ -1326,6 +1366,8 @@ app.registerExtension({
         const onRemoved = node.onRemoved;
         node.onRemoved = function () {
             if (api.removeEventListener) api.removeEventListener("executed", onExecuted);
+            try { node.yueUI?.destroy(); } catch (e) { console.warn("YuE UI cleanup failed:", e); }
+            node.yueUI = null;
             return onRemoved?.apply(this, arguments);
         };
     }

@@ -28,16 +28,30 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+def _local_model_path(folder, name):
+    """Resolve a local model folder against this ComfyUI install, not a fixed drive."""
+    try:
+        roots = folder_paths.get_folder_paths(folder)
+    except Exception:
+        roots = []
+    if roots:
+        base = roots[0]
+    else:
+        comfy_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        base = os.path.join(comfy_root, "models", folder)
+    return os.path.join(base, name)
+
+
 MODEL_VERSIONS = {
     "YuE2-3B (Recommended)": "m-a-p/YuE2-3B",
-    "YuE2-3B (local: models/checkpoints/YuE2-3B)": "C:/ComfyUI_windows_portable/ComfyUI/models/checkpoints/YuE2-3B",
-    "YuE2-RS-FTW-4.6B (local: models/checkpoints/YuE2-RS-FTW-4.6B)": "C:/ComfyUI_windows_portable/ComfyUI/models/checkpoints/YuE2-RS-FTW-4.6B",
+    "YuE2-3B (local: models/checkpoints/YuE2-3B)": _local_model_path("checkpoints", "YuE2-3B"),
+    "YuE2-RS-FTW-4.6B (local: models/checkpoints/YuE2-RS-FTW-4.6B)": _local_model_path("checkpoints", "YuE2-RS-FTW-4.6B"),
 }
 
 VAE_VERSIONS = {
     "YuE2-Vae (Recommended)": "m-a-p/YuE2-Vae",
     "YuE2-Vae-legacy (Benchmark)": "m-a-p/YuE2-Vae-legacy",
-    "YuE2-Vae (local: models/vae/YuE2-Vae)": "C:/ComfyUI_windows_portable/ComfyUI/models/vae/YuE2-Vae",
+    "YuE2-Vae (local: models/vae/YuE2-Vae)": _local_model_path("vae", "YuE2-Vae"),
 }
 
 DEFAULT_LYRICS = """[Verse]
@@ -60,6 +74,77 @@ DEFAULT_STYLE = (
 # One generated codec token is one acoustic latent frame; the VAE emits
 # 1920 samples per frame at 48 kHz, i.e. 25 frames per second.
 FRAMES_PER_SECOND = 25
+
+
+def _capture_torch_state():
+    state = {}
+    for name, getter in (
+        ("cudnn_benchmark", lambda: torch.backends.cudnn.benchmark),
+        ("cudnn_deterministic", lambda: torch.backends.cudnn.deterministic),
+        ("matmul_allow_tf32", lambda: torch.backends.cuda.matmul.allow_tf32),
+        ("cudnn_allow_tf32", lambda: torch.backends.cudnn.allow_tf32),
+        ("allow_fp16_reduced", lambda: torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction),
+        ("float32_precision", torch.get_float32_matmul_precision),
+    ):
+        try:
+            state[name] = getter()
+        except Exception:
+            pass
+    if torch.cuda.is_available():
+        try:
+            state["memory_fraction"] = torch.cuda.memory.get_per_process_memory_fraction()
+        except Exception:
+            pass
+    return state
+
+
+def _restore_torch_state(state):
+    setters = {
+        "cudnn_benchmark": lambda v: setattr(torch.backends.cudnn, "benchmark", v),
+        "cudnn_deterministic": lambda v: setattr(torch.backends.cudnn, "deterministic", v),
+        "matmul_allow_tf32": lambda v: setattr(torch.backends.cuda.matmul, "allow_tf32", v),
+        "cudnn_allow_tf32": lambda v: setattr(torch.backends.cudnn, "allow_tf32", v),
+        "allow_fp16_reduced": lambda v: setattr(torch.backends.cuda.matmul, "allow_fp16_reduced_precision_reduction", v),
+        "float32_precision": lambda v: torch.set_float32_matmul_precision(v),
+    }
+    for name, setter in setters.items():
+        if name in state:
+            try:
+                setter(state[name])
+            except Exception:
+                pass
+    fraction = state.get("memory_fraction")
+    if fraction is not None and torch.cuda.is_available():
+        try:
+            torch.cuda.set_per_process_memory_fraction(fraction)
+        except Exception:
+            pass
+
+
+@contextmanager
+def _yue_torch_env(memory_budget_gib=None):
+    """Apply YuE's determinism/memory globals only while YuE is using them.
+
+    The yue2 pipeline mutates process-wide torch flags and the per-process CUDA
+    memory fraction in __init__. Leaving those set makes other ComfyUI nodes
+    slower or fail with OOM after YuE has run, so restore them afterwards.
+    """
+    saved = _capture_torch_state()
+    try:
+        torch.backends.cudnn.benchmark = False
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+        torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = False
+        torch.set_float32_matmul_precision("highest")
+        if memory_budget_gib and torch.cuda.is_available():
+            total = torch.cuda.get_device_properties(torch.cuda.current_device()).total_memory
+            budget = min((float(memory_budget_gib) - 2) * 2**30, total - 2 * 2**30)
+            if budget > 0:
+                torch.cuda.set_per_process_memory_fraction(min(budget / total, 1.0))
+        yield
+    finally:
+        _restore_torch_state(saved)
 
 
 def _resolve_save_dir(save_path):
@@ -388,6 +473,15 @@ class YuEModelManager:
         self.lock = threading.Lock()
 
     def load(self, model, vae, backend, quantization, memory_budget_gib, offload_ar, auto_download):
+        # CUDA graph capture in yue2's "torch" backend poisons the CUDA context
+        # inside ComfyUI (cudaMallocAsync capture -> fatal allocator abort).
+        # Eager AR is the safe path and produces identical output.
+        if backend == "torch":
+            logger.warning(
+                "YuE: backend 'torch' uses CUDA graph capture, which is unstable in ComfyUI; "
+                "using torch-eager instead"
+            )
+            backend = "torch-eager"
         key = (model, vae, backend, quantization, float(memory_budget_gib), bool(offload_ar))
         with self.lock:
             cached = self.pipelines.get(key)
@@ -409,17 +503,18 @@ class YuEModelManager:
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         logger.info(f"YuE: loading {model} / {vae} on {device} (backend={backend}, quantization={quantization})")
-        pipeline = YuE2Pipeline.from_pretrained(
-            model,
-            vae=vae,
-            device=device,
-            backend=backend,
-            quantization=quantization,
-            memory_budget_gib=float(memory_budget_gib),
-            offload_ar=bool(offload_ar),
-            local_files_only=not auto_download,
-            progress=True,
-        )
+        with _yue_torch_env(memory_budget_gib):
+            pipeline = YuE2Pipeline.from_pretrained(
+                model,
+                vae=vae,
+                device=device,
+                backend=backend,
+                quantization=quantization,
+                memory_budget_gib=float(memory_budget_gib),
+                offload_ar=bool(offload_ar),
+                local_files_only=not auto_download,
+                progress=True,
+            )
         with self.lock:
             self.pipelines[key] = pipeline
         return pipeline, key
@@ -450,14 +545,15 @@ class YuEModelManager:
     def _empty_cache():
         gc.collect()
         if torch.cuda.is_available():
-            # YuE2 caps the process CUDA memory while loaded; release that cap on unload.
-            torch.cuda.set_per_process_memory_fraction(1.0)
             torch.cuda.empty_cache()
+
+
+_MODEL_MANAGER = YuEModelManager()
 
 
 class YuEMusicGenerator:
     def __init__(self):
-        self.manager = YuEModelManager()
+        self.manager = _MODEL_MANAGER
         self.output_dir = folder_paths.get_temp_directory()
         self.type = "temp"
         self.prefix_append = "_temp_" + ''.join(random.choice("abcdefghijklmnopqrstupvxyz") for _ in range(5))
@@ -498,7 +594,7 @@ class YuEMusicGenerator:
                 "semantic_max_tokens": ("INT", {"default": 9000, "min": 200, "max": 16000, "step": 100}),
                 "abc_max_tokens": ("INT", {"default": 4096, "min": 32, "max": 8192, "step": 32}),
                 "attention": (["comfy", "native", "sage", "flash"], {"default": "comfy"}),
-                "backend": (["torch", "torch-eager", "vllm"], {"default": "torch"}),
+                "backend": (["torch", "torch-eager", "vllm"], {"default": "torch-eager"}),
                 "quantization": (["none", "fp8"], {"default": "none"}),
                 "memory_budget_gib": ("FLOAT", {"default": 24.0, "min": 3.0, "max": 1024.0, "step": 1.0}),
                 "offload_ar": ("BOOLEAN", {"default": False}),
@@ -520,7 +616,7 @@ class YuEMusicGenerator:
         cfg_scale=-1.0, ode_steps=32, vae_core_frames=0, max_length_seconds=0,
         override_sampling=False, temperature=1.0, top_p=0.95, top_k=100, repetition_penalty=1.2,
         semantic_min_tokens=200, semantic_max_tokens=9000, abc_max_tokens=4096,
-        attention="comfy", backend="torch", quantization="none", memory_budget_gib=24.0,
+        attention="comfy", backend="torch-eager", quantization="none", memory_budget_gib=24.0,
         offload_ar=False, unload_model_before_vae="cpu", save_output=False, save_path="",
         lora_name="", lora_scale=1.0,
     ):
@@ -540,7 +636,12 @@ class YuEMusicGenerator:
             model_id, vae_id, backend, quantization, memory_budget_gib, offload_ar, auto_download
         )
 
-        _patch_ar_attention()
+        lora = None
+        if (lora_name or "").strip():
+            lora = load_lora_state(_resolve_adapter_selection(lora_name), float(lora_scale))
+
+        saved_generation_config = pipeline.generation_config
+        saved_vae_core_frames = getattr(pipeline, "vae_core_frames", None)
 
         config = pipeline.generation_config
         semantic = config.semantic
@@ -593,32 +694,40 @@ class YuEMusicGenerator:
             "cfg_scale": active_cfg,
         }
 
-        lora = None
-        if (lora_name or "").strip():
-            lora = load_lora_state(_resolve_adapter_selection(lora_name), float(lora_scale))
-
         logger.info(f"YuE: generating (cot={cot}, seed={active_seed}, model={model_id}, vae={vae_id}, "
                     f"ode_steps={ode_steps}, attention={attention}, lora={bool(lora)})")
         lora_model = None
-        if lora:
-            lora_model = pipeline._load_model()
-            applied = apply_lora(lora_model, lora, +1)
-            logger.info(f"YuE: applying LoRA on {applied} modules (scale={lora['scale']}, scaling={lora['scaling']:.3f})")
+        lora_applied = False
         try:
-            with _optimized_attention(attention):
-                with _model_residency(pipeline, unload_model_before_vae):
-                    song = pipeline(
-                        **request,
-                        **sampling_kwargs,
-                        on_token=on_token,
-                        cancelled=comfy.model_management.processing_interrupted,
-                    )
+            with _yue_torch_env(memory_budget_gib):
+                if lora:
+                    lora_model = pipeline._load_model()
+                    applied = apply_lora(lora_model, lora, +1)
+                    lora_applied = True
+                    logger.info(f"YuE: applying LoRA on {applied} modules "
+                                f"(scale={lora['scale']}, scaling={lora['scaling']:.3f})")
+                with _optimized_attention(attention):
+                    with _model_residency(pipeline, unload_model_before_vae):
+                        song = pipeline(
+                            **request,
+                            **sampling_kwargs,
+                            on_token=on_token,
+                            cancelled=comfy.model_management.processing_interrupted,
+                        )
         except InterruptedError:
             comfy.model_management.throw_exception_if_processing_interrupted()
             raise
         finally:
-            if lora_model is not None:
-                apply_lora(lora_model, lora, -1)
+            if lora_model is not None and lora_applied:
+                try:
+                    apply_lora(lora_model, lora, -1)
+                except Exception as e:
+                    logger.warning(f"YuE: failed to remove LoRA delta: {e}")
+            # The pipeline is cached between runs: never leak per-run overrides
+            # or its process-wide torch settings into the next run / other nodes.
+            pipeline.generation_config = saved_generation_config
+            if saved_vae_core_frames is not None:
+                pipeline.vae_core_frames = saved_vae_core_frames
             if offload_after_run:
                 self.manager.close(cache_key)
 
