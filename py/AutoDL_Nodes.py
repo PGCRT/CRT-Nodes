@@ -198,19 +198,23 @@ MODELS = {
     },
     "minimax_h3_fl2va_turbo_lora": {
         "folder": "loras",
-        "filename": "minimax_h3_fl2v_turbo_4step_v1.1_768p_comfyui_bf16.safetensors",
-        "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_4step_v1.1_768p_comfyui_bf16.safetensors",
-        "alternate_filenames": [
-            "MiniMaxH3/minimax_h3_fl2v_lightx2v_turbo_4step_v0.1_comfy.safetensors",
-        ],
+        "filename": "minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+        "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+    },
+    "minimax_h3_lora_fl2va_turbo_8step": {
+        "folder": "loras",
+        "filename": "minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors",
+        "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors",
     },
     "minimax_h3_ref2va_turbo_lora": {
         "folder": "loras",
-        "filename": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
-        "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
-        "alternate_filenames": [
-            "MiniMaxH3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
-        ],
+        "filename": "minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+        "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+    },
+    "minimax_h3_lora_ref2va_turbo_8step": {
+        "folder": "loras",
+        "filename": "minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
+        "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
     },
     "minimax_h3_lora_fl2va_acc_8step": {
         "folder": "loras",
@@ -297,15 +301,30 @@ MODELS = {
         "filename": "minimax_h3_audio_vae_fp32.safetensors",
         "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
     },
-    "minimax_h3_video_vae": {
+    "minimax_h3_video_vae_int8": {
         "folder": "vae",
-        "filename": "minimax_h3_mt_video_vae_int8_convrot.safetensors",
-        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_mt_video_vae_int8_convrot.safetensors",
+        "filename": "minimax_h3_video_vae_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors",
+    },
+    "minimax_h3_video_vae_fp16": {
+        "folder": "vae",
+        "filename": "minimax_h3_video_vae_fp16.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors",
+    },
+    "minimax_h3_video_vae_sol_int8": {
+        "folder": "vae",
+        "filename": "minimax_h3_sol_vae_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_sol_vae_int8_convrot.safetensors",
     },
     "minimax_h3_fun_controlnet": {
-        "folder": "controlnet",
+        "folder": "model_patches",
+        "filename": "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+    },
+    "minimax_h3_fun_controlnet_v1": {
+        "folder": "model_patches",
         "filename": "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
-        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/controlnet/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
+        "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/model_patches/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
     },
     # MiniMax H3 Image (text-to-image / image edit, no audio stream)
     "minimax_h3_image_model_int8": {
@@ -1313,7 +1332,23 @@ class MiniMaxH3AudioVAE(_FixedVAELoader):
 
 class MiniMaxH3VideoVAE(_FixedVAELoader):
     CATEGORY = "CRT/AutoDL/MINIMAXH3"
-    MODEL_KEY = "minimax_h3_video_vae"
+    MODEL_KEY = "minimax_h3_video_vae_int8"
+    VERSION_OPTIONS = {
+        "INT8 ConvRot": "minimax_h3_video_vae_int8",
+        "FP16": "minimax_h3_video_vae_fp16",
+        "Sol INT8 ConvRot (Fast)": "minimax_h3_video_vae_sol_int8",
+    }
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {}, "optional": {
+            "version": (list(cls.VERSION_OPTIONS), {"default": "INT8 ConvRot"}),
+        }}
+
+    def load_vae(self, version=None):
+        self.MODEL_KEY = self.VERSION_OPTIONS.get(
+            version or "INT8 ConvRot", "minimax_h3_video_vae_int8")
+        return super().load_vae()
 
 
 class MiniMaxH3CLIPSelector(_FixedCLIPSelector):
@@ -1328,8 +1363,10 @@ class MiniMaxH3CLIPSelector(_FixedCLIPSelector):
 class MiniMaxH3LoRASelector(_FixedLoRASelector):
     CATEGORY = "CRT/AutoDL/MINIMAXH3"
     OPTIONS = {
-        "FL2VA Turbo 4-Step v1.1 (LightX2V)": "minimax_h3_fl2va_turbo_lora",
-        "REF2VA Turbo 4-Step v0.1 (LightX2V)": "minimax_h3_ref2va_turbo_lora",
+        "FL2VA Turbo 4-Step v1.3 (LightX2V)": "minimax_h3_fl2va_turbo_lora",
+        "FL2VA Turbo 8-Step v1.2 (LightX2V)": "minimax_h3_lora_fl2va_turbo_8step",
+        "REF2VA Turbo 4-Step v1.0 (LightX2V)": "minimax_h3_ref2va_turbo_lora",
+        "REF2VA Turbo 8-Step v1.1 (LightX2V)": "minimax_h3_lora_ref2va_turbo_8step",
         "FL2VA Acc 8-Step": "minimax_h3_lora_fl2va_acc_8step",
         "FL2VA Acc 8-Step (Pruned)": "minimax_h3_lora_fl2va_acc_8step_pruned",
         "REF2VA Acc 8-Step": "minimax_h3_lora_ref2va_acc_8step",
@@ -1362,6 +1399,21 @@ class MiniMaxH3REF2VATurboLoRA(_FixedLoRALoader):
 class MiniMaxH3FunControlNet(_FixedControlNetLoader):
     CATEGORY = "CRT/AutoDL/MINIMAXH3"
     MODEL_KEY = "minimax_h3_fun_controlnet"
+    VERSION_OPTIONS = {
+        "Union 2.0 (int8)": "minimax_h3_fun_controlnet",
+        "Union 1.0 (int8)": "minimax_h3_fun_controlnet_v1",
+    }
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {}, "optional": {
+            "version": (list(cls.VERSION_OPTIONS), {"default": "Union 2.0 (int8)"}),
+        }}
+
+    def load_controlnet(self, version=None):
+        self.MODEL_KEY = self.VERSION_OPTIONS.get(
+            version or "Union 2.0 (int8)", "minimax_h3_fun_controlnet")
+        return super().load_controlnet()
 
 
 class MiniMaxH3ImageModel(_FixedDiffusionSelector):

@@ -60,7 +60,8 @@ def load_h3_fun_control(path):
     num_blocks = 0
     while "control_blocks.{}.after_proj.weight".format(num_blocks) in sd:
         num_blocks += 1
-    injection_layers = tuple(range(0, num_blocks * 10, 10))
+    # Spread evenly over the 50 base blocks: v1 has 5 (every 10), v2 has 10 (every 5).
+    injection_layers = tuple(range(0, 50, 50 // num_blocks)) if num_blocks else ()
     if metadata is not None and "control_blocks_places" in metadata:
         injection_layers = tuple(json.loads(metadata["control_blocks_places"]))
         if len(injection_layers) != num_blocks:
@@ -78,6 +79,9 @@ def load_h3_fun_control(path):
     else:
         use_adaln_curves = sd["control_blocks.0.adaln_proj.linear.weight"].shape[-1] == 8
     time_embed_dim = 8 if use_adaln_curves else 2688
+    # v2 checkpoints mask inpainting holes after VAE normalization (post_norm).
+    inpaint_post_norm = bool(
+        metadata is not None and metadata.get("inpaint_masked_pixel_mode") == "post_norm")
 
     model = MiniMaxH3FunControl(
         control_in_dim=49,
@@ -88,6 +92,7 @@ def load_h3_fun_control(path):
         ffn_hidden_size=sd["control_blocks.0.mlp.fc1.weight"].shape[0] // 2,
         time_embed_dim=time_embed_dim,
         use_adaln_curves=use_adaln_curves,
+        inpaint_post_norm=inpaint_post_norm,
         operations=operations,
         device=comfy.model_management.unet_offload_device(),
         dtype=dtype,
